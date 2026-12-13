@@ -32,6 +32,7 @@ type Server struct {
 
 	httpServer *http.Server
 	listener   net.Listener
+	settingsMu sync.Mutex // serialize read-modify-write requests from overlapping settings forms
 	// Conflict resolutions run after their HTTP request completes. Stop must
 	// cancel and drain them before the daemon closes its snapshot store.
 	backgroundMu     sync.Mutex
