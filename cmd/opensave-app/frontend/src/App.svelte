@@ -260,7 +260,7 @@
   .update-banner .link {
     border: none;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-weight: 600;
     font-size: 0.82rem;
     padding: 4px 12px;

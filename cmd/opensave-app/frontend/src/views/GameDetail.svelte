@@ -1007,7 +1007,6 @@
     border-radius: 8px;
     color: var(--text);
     font-size: 0.82rem;
-    outline: none;
   }
   .hint-error {
     color: var(--danger);
@@ -1040,7 +1039,7 @@
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.6);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1120,7 +1119,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
   }
   .snap-list {
     display: flex;
@@ -1383,7 +1381,6 @@
     font-size: 0.82rem;
     line-height: 1.6;
     resize: vertical;
-    outline: none;
   }
   .exclude-box:focus {
     border-color: var(--accent);
@@ -1422,7 +1419,7 @@
     border-bottom: 0;
   }
   .file-row:hover {
-    background: var(--bg-elev, rgba(127, 127, 127, 0.06));
+    background: var(--bg-hover);
   }
   .file-name {
     flex: 1;
@@ -1449,7 +1446,7 @@
     color: var(--warn, var(--accent));
   }
   .hint.err {
-    color: var(--danger, #e5484d);
+    color: var(--danger);
   }
   .locations {
     margin-top: 18px;
@@ -1473,7 +1470,7 @@
     font-size: 0.84rem;
   }
   .loc-row.unmapped {
-    border-color: rgba(251, 191, 36, 0.4);
+    border-color: var(--warn-border);
   }
   .loc-name {
     flex: none;
@@ -1505,7 +1502,6 @@
     border-radius: 8px;
     color: var(--text);
     font-size: 0.86rem;
-    outline: none;
   }
   .config-save {
     display: flex;

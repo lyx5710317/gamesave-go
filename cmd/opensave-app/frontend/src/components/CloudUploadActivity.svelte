@@ -104,7 +104,7 @@
   .summary { margin-top: 12px; flex-wrap: wrap; }
   .summary label { font-size: 0.85rem; }
   .quiet { color: var(--text-faint); font-size: 0.85rem; }
-  .error, .failed { color: var(--danger, #e5484d); }
+  .error, .failed { color: var(--danger); }
   .running { color: var(--accent); }
   .activity-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 300px; overflow: auto; }
   .activity-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.87rem; }

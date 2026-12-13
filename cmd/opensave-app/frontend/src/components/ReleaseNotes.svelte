@@ -136,26 +136,21 @@
     border: 1px solid transparent;
   }
   .kind.fixed {
-    color: #7ee0a8;
-    background: rgba(126, 224, 168, 0.1);
-    border-color: rgba(126, 224, 168, 0.25);
+    color: var(--success);
+    background: var(--success-soft);
+    border-color: var(--success-border);
   }
   .kind.added {
     color: var(--accent);
-    background: rgba(138, 99, 244, 0.12);
-    border-color: rgba(138, 99, 244, 0.3);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
   }
   .kind.changed {
-    color: #e0c07e;
-    background: rgba(224, 192, 126, 0.1);
-    border-color: rgba(224, 192, 126, 0.25);
+    color: var(--warn);
+    background: var(--warn-soft);
+    border-color: var(--warn-border);
   }
-  /* Community entries in historical release notes keep their own tint. */
-  .kind.community {
-    color: #b9bbfa;
-    background: rgba(88, 101, 242, 0.16);
-    border-color: rgba(88, 101, 242, 0.45);
-  }
+  .kind.community,
   .kind.removed,
   .kind.other {
     color: var(--text-dim);

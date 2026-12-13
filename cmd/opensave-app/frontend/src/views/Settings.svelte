@@ -3,6 +3,7 @@
   import { settings, toast, askConfirm, gameList, navigate, pairingRequests } from '../lib/stores.js';
   import { api, native } from '../lib/api.js';
   import { locale, t } from '../lib/i18n.js';
+  import { theme } from '../lib/theme.js';
 
   export let params = {};
   $: params;
@@ -188,6 +189,34 @@
         <span class="hint">{$t('settings.language.hint')}</span>
       </div>
     </div>
+
+    <section class="card appearance" aria-labelledby="appearance-title">
+      <h3 id="appearance-title" class="section-title">
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M8 1.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor"/>
+        </svg>
+        {$t('settings.appearance.section')}
+      </h3>
+      <div class="themes" role="radiogroup" aria-labelledby="appearance-title" aria-describedby="theme-hint">
+        {#each ['light', 'dark'] as mode}
+          <label class="choice" class:selected={$theme === mode}>
+            <span class="preview" data-theme={mode} aria-hidden="true">
+              <span class="mini-sidebar"></span>
+              <span class="mini-content">
+                <span class="mini-title"></span>
+                <span class="mini-card"></span>
+              </span>
+            </span>
+            <span class="choice-label">
+              <input type="radio" name="theme" value={mode} bind:group={$theme} />
+              {$t(mode === 'light' ? 'settings.appearance.light' : 'settings.appearance.dark')}
+            </span>
+          </label>
+        {/each}
+      </div>
+      <p id="theme-hint">{$t('settings.appearance.hint')}</p>
+    </section>
 
     <div class="card" style="margin-top: 14px;">
       <h3 class="section-title">🖥️ {$t('settings.device.section')}</h3>
@@ -518,6 +547,100 @@
   .quiet {
     color: var(--text-faint);
   }
+  .appearance {
+    margin-top: 14px;
+  }
+  .appearance svg {
+    vertical-align: -2px;
+    color: var(--accent);
+  }
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .choice {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+    padding: 10px 10px 10px 16px;
+  }
+  .choice:hover {
+    border-color: var(--accent);
+  }
+  .choice.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+    color: var(--accent);
+  }
+  .choice-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+  #theme-hint {
+    margin-top: 10px;
+    font-size: 0.82rem;
+    color: var(--text-dim);
+  }
+  /* Each miniature uses its own palette, independent of the active theme. */
+  .preview {
+    display: grid;
+    grid-template-columns: 26% 1fr;
+    width: min(57%, 230px);
+    height: 77px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .mini-sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    padding: 13px 7px;
+  }
+  .mini-sidebar::before, .mini-title, .mini-card::before, .mini-card::after {
+    content: '';
+    display: block;
+    height: 4px;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+  .mini-sidebar::before {
+    box-shadow: 0 12px var(--border-strong), 0 24px var(--border-strong), 0 36px var(--border-strong);
+  }
+  .mini-content {
+    padding: 12px;
+  }
+  .mini-title {
+    width: 43%;
+    background: var(--text);
+  }
+  .mini-card {
+    display: block;
+    margin-top: 9px;
+    padding: 7px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+  }
+  .mini-card::before {
+    width: 65%;
+    background: var(--border-strong);
+  }
+  .mini-card::after {
+    margin-top: 7px;
+    width: 32%;
+    height: 9px;
+  }
   /* .check and the checkbox itself are styled globally in app.css. */
   .path-row {
     display: flex;
@@ -540,7 +663,6 @@
     border-radius: 8px;
     color: var(--text);
     font-size: 0.85rem;
-    outline: none;
   }
   .rule-path {
     flex: 1;
@@ -572,8 +694,8 @@
   }
   .share-banner {
     margin-top: 12px;
-    background: rgba(138, 99, 244, 0.06);
-    border: 1px solid rgba(138, 99, 244, 0.28);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
     border-radius: var(--radius);
     padding: 12px 14px;
     font-size: 0.82rem;
@@ -651,7 +773,7 @@
   .advanced-badge {
     padding: 2px 8px;
     border-radius: 999px;
-    background: rgba(251, 191, 36, 0.13);
+    background: var(--warn-soft);
     color: var(--warn);
     font-size: 0.72rem;
     font-weight: 600;

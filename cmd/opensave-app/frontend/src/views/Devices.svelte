@@ -142,7 +142,7 @@
     height: 7px;
     border-radius: 50%;
     background: var(--success);
-    box-shadow: 0 0 6px rgba(74, 222, 128, 0.7);
+    box-shadow: 0 0 6px var(--success-border);
   }
   .lan-intro {
     margin-bottom: 4px;
@@ -191,7 +191,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
     flex: 1;
   }
   .manual .port {

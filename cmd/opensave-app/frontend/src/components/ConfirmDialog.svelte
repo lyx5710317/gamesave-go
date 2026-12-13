@@ -42,7 +42,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -55,7 +55,7 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
     padding: 22px 24px 20px;
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 18px 50px var(--shadow);
   }
   h3 {
     margin: 0 0 10px;
@@ -74,10 +74,11 @@
     gap: 10px;
   }
   .btn.danger {
-    background: #b91c1c;
-    border-color: #b91c1c;
+    color: var(--on-danger);
+    background: var(--danger-fill);
+    border-color: var(--danger-fill);
   }
   .btn.danger:hover {
-    background: #dc2626;
+    background: var(--danger-fill-hover);
   }
 </style>

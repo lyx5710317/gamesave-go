@@ -78,12 +78,12 @@
     background: var(--bg-raised);
     border: 1px solid var(--accent);
     border-radius: var(--radius-lg);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--accent-soft);
+    box-shadow: 0 12px 40px var(--shadow), 0 0 0 1px var(--accent-soft);
     animation: pair-glow 2s ease-in-out infinite;
   }
   @keyframes pair-glow {
-    0%, 100% { box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--accent-soft); }
-    50% { box-shadow: 0 12px 44px rgba(0, 0, 0, 0.6), 0 0 0 3px var(--accent-soft); }
+    0%, 100% { box-shadow: 0 12px 40px var(--shadow), 0 0 0 1px var(--accent-soft); }
+    50% { box-shadow: 0 12px 44px var(--shadow), 0 0 0 3px var(--accent-soft); }
   }
   .pair-icon {
     font-size: 1.5rem;

@@ -1362,7 +1362,7 @@
   .preview-card .export-row { padding: 0; }
   .preview-card h4 { margin: 16px 0 6px; }
   .preview-summary { margin: 14px 0 0; }
-  .preview-warning { color: var(--danger, #e5484d); margin: 12px 0; }
+  .preview-warning { color: var(--danger); margin: 12px 0; }
   .preview-list { list-style: none; padding: 0; margin: 0 0 12px; max-height: 240px; overflow: auto; }
   .preview-list li { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--border); }
   .head {
@@ -1502,13 +1502,13 @@
     height: 20px;
     border-radius: 50%;
     background: var(--success);
-    color: #0c0c0d;
+    color: var(--on-success);
     font-size: 0.72rem;
     font-weight: 800;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .two {
     display: grid;
@@ -1534,8 +1534,8 @@
     align-items: center;
     gap: 14px;
     padding: 16px 18px;
-    background: rgba(74, 222, 128, 0.05);
-    border: 1px solid rgba(74, 222, 128, 0.3);
+    background: var(--success-soft);
+    border: 1px solid var(--success-border);
     border-radius: var(--radius-lg);
   }
   .acct-icon {
@@ -1579,7 +1579,7 @@
     height: 8px;
     border-radius: 50%;
     background: var(--success);
-    box-shadow: 0 0 6px rgba(74, 222, 128, 0.6);
+    box-shadow: 0 0 6px var(--success-border);
     flex-shrink: 0;
   }
   .auth-code {
@@ -1638,7 +1638,7 @@
   .cloud-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1653,7 +1653,7 @@
     border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 20px 60px var(--shadow);
   }
   .cloud-modal-head {
     display: flex;
@@ -1713,7 +1713,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
   }
   .cloud-tabs {
     display: flex;
@@ -1732,9 +1731,9 @@
     background: var(--bg-hover);
   }
   .cloud-tabs button.active {
-    background: var(--bg-active);
-    color: var(--text);
-    border-color: var(--border-strong);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
   }
   .cloud-tabs .count {
     color: var(--text-faint);
@@ -1755,7 +1754,6 @@
   }
   .cover-tile {
     cursor: pointer;
-    outline: none;
   }
   .cover-art {
     position: relative;
@@ -1768,7 +1766,7 @@
   }
   .cover-tile:hover .cover-art {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 22px var(--shadow);
   }
   .cover-art img {
     position: absolute;
@@ -1789,7 +1787,7 @@
     gap: 10px;
     padding: 14px;
     text-align: center;
-    background: linear-gradient(160deg, rgba(138, 99, 244, 0.22), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .cover-emoji {
     font-size: 2.2rem;
@@ -1813,11 +1811,12 @@
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 600;
-    background: rgba(0, 0, 0, 0.6);
-    color: var(--text-dim);
+    background: var(--cover-label-bg);
+    color: var(--cover-label-text);
     backdrop-filter: blur(2px);
   }
   .cover-type.in-cloud {
+    background: var(--accent-soft);
     color: var(--accent);
   }
   .cover-hover {
@@ -1829,7 +1828,7 @@
     justify-content: center;
     padding: 12px;
     opacity: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 55%);
+    background: var(--cover-shade);
     transition: opacity 0.12s;
   }
   .cover-tile:hover .cover-hover {
@@ -1943,7 +1942,7 @@
   }
   .cover-tile:hover .cover-art {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 22px var(--shadow);
   }
   .cover-tile.sel .cover-art {
     border-color: var(--accent);
@@ -1968,7 +1967,7 @@
     gap: 10px;
     padding: 14px;
     text-align: center;
-    background: linear-gradient(160deg, rgba(138, 99, 244, 0.22), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .cover-emoji {
     font-size: 2.2rem;
@@ -1992,13 +1991,13 @@
     height: 24px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .cover-type {
     position: absolute;
@@ -2009,8 +2008,8 @@
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 600;
-    background: rgba(0, 0, 0, 0.6);
-    color: var(--text-dim);
+    background: var(--cover-label-bg);
+    color: var(--cover-label-text);
     backdrop-filter: blur(2px);
   }
   .cover-name {
@@ -2057,10 +2056,10 @@
   }
   .mode-option.selected {
     border-color: var(--accent);
-    background: var(--bg-hover, rgba(128, 128, 128, 0.06));
+    background: var(--bg-hover);
   }
   .mode-option.danger-option.selected {
-    border-color: var(--danger, #e5484d);
+    border-color: var(--danger);
   }
   .mode-title {
     font-weight: 600;

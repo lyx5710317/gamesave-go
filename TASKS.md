@@ -1,5 +1,11 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop themes — 2026-12-13
+
+- [x] Replace purple with lake blue in light mode and pale blue in dark mode. Share palette variables across the desktop UI, dialogs and theme previews. Keep dark as the default and persist changes locally from either the title bar or Settings without submitting the settings draft.
+- [x] Go suite PASS with a 20-minute package timeout (E2E 605.043s). Desktop Go tests after packaging, frontend tests (141), production frontend build, Wails build and NSIS build PASS. The installer payload matches the portable executable.
+- [x] Browser checks with fixture data PASS for both themes, keyboard switching, Chinese and English, reload, unavailable storage, unsaved settings, and the 960×600 layout. Native WebView2 installation testing SKIPPED to preserve the installed 1.2.0. The existing app, uninstaller and shortcuts retained their original hashes.
+
 ## Desktop icon — 2026-12-13
 
 - [x] Use a white rounded tile with a black cloud and a white G across the desktop app, tray and interface. Keep the editable master in `brand/appicon.svg` and tune the 16, 20 and 24 px Windows icons separately.

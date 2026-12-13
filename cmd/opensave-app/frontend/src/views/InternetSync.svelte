@@ -257,16 +257,16 @@
     margin-bottom: 18px;
   }
   .status.ok {
-    border-color: rgba(74, 222, 128, 0.4);
-    background: rgba(74, 222, 128, 0.07);
+    border-color: var(--success-border);
+    background: var(--success-soft);
   }
   .status.wait {
-    border-color: rgba(138, 99, 244, 0.45);
+    border-color: var(--accent-border);
     background: var(--accent-soft);
   }
   .status.err {
-    border-color: rgba(217, 87, 87, 0.45);
-    background: rgba(217, 87, 87, 0.08);
+    border-color: var(--danger-border);
+    background: var(--danger-soft);
   }
   .status-text {
     flex: 1;
@@ -287,7 +287,7 @@
   }
   .status-dot.green {
     background: var(--success);
-    box-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+    box-shadow: 0 0 8px var(--success-border);
   }
   .status-dot.gray {
     background: var(--text-faint);
@@ -333,12 +333,12 @@
     margin-top: 12px;
     padding: 10px 14px;
     border-radius: var(--radius);
-    background: rgba(217, 87, 87, 0.12);
-    color: #f1a3a3;
+    background: var(--danger-soft);
+    color: var(--danger);
     font-size: 0.85rem;
   }
   .health.ok {
-    background: rgba(74, 222, 128, 0.1);
+    background: var(--success-soft);
     color: var(--success);
   }
   .section {

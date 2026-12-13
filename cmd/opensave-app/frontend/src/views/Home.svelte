@@ -740,7 +740,7 @@
   .scan-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -755,7 +755,7 @@
     border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 20px 60px var(--shadow);
   }
   .scan-modal-head {
     display: flex;
@@ -804,7 +804,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
   }
   .scan-type-tabs {
     display: flex;
@@ -823,9 +822,9 @@
     background: var(--bg-hover);
   }
   .scan-type-tabs button.active {
-    background: var(--bg-active);
-    color: var(--text);
-    border-color: var(--border-strong);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
   }
   .scan-type-tabs .count {
     color: var(--text-faint);
@@ -844,7 +843,6 @@
   }
   .cover-tile {
     cursor: pointer;
-    outline: none;
   }
   .cover-art {
     position: relative;
@@ -857,7 +855,7 @@
   }
   .cover-tile:hover .cover-art {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 22px var(--shadow);
   }
   .cover-tile.sel .cover-art {
     border-color: var(--accent);
@@ -884,7 +882,7 @@
     gap: 10px;
     padding: 14px;
     text-align: center;
-    background: linear-gradient(160deg, rgba(138, 99, 244, 0.22), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .cover-emoji {
     font-size: 2.2rem;
@@ -908,13 +906,13 @@
     height: 24px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .cover-type {
     position: absolute;
@@ -925,8 +923,8 @@
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 600;
-    background: rgba(0, 0, 0, 0.6);
-    color: var(--text-dim);
+    background: var(--cover-label-bg);
+    color: var(--cover-label-text);
     backdrop-filter: blur(2px);
   }
   .cover-hover {
@@ -942,7 +940,7 @@
     gap: 6px;
     padding: 12px;
     opacity: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 55%);
+    background: var(--cover-shade);
     transition: opacity 0.12s;
   }
   /* The overlay only appears on hover, so a keyboard user tabbing to these
@@ -972,7 +970,7 @@
     font-size: 0.68rem;
     font-weight: 700;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   /* Full-width heading separating the already-tracked group from the saves
      you can still add. */
@@ -1073,7 +1071,7 @@
   /* Spans the grid so the folder list reads as a list, not as a tile. */
   .group-detail {
     grid-column: 1 / -1;
-    background: var(--bg-elev, rgba(127, 127, 127, 0.08));
+    background: var(--bg-hover);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 12px 14px;
@@ -1131,8 +1129,8 @@
     color: var(--accent);
   }
   .tag-loc {
-    border-color: var(--ok, var(--accent));
-    color: var(--ok, var(--accent));
+    border-color: var(--success);
+    color: var(--success);
   }
   .tag-alt {
     border-color: var(--warn, var(--border));
@@ -1249,17 +1247,18 @@
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.55);
-    border: 2px solid #fff;
-    color: #fff;
+    background: var(--cover-label-bg);
+    border: 2px solid var(--cover-label-text);
+    color: var(--cover-label-text);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .gc-check.on {
+    color: var(--on-accent);
     background: var(--accent);
     border-color: var(--accent);
   }
@@ -1305,7 +1304,7 @@
     align-items: center;
     justify-content: center;
     padding: 12px;
-    background: linear-gradient(135deg, rgba(138, 99, 244, 0.16), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .gc-cover-fallback span {
     font-weight: 700;

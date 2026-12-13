@@ -157,13 +157,14 @@
     color: var(--text);
   }
   nav button.active {
-    background: var(--bg-active);
-    color: var(--text);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
   }
   .nav-badge {
     margin-left: auto;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     border-radius: 999px;
     font-size: 0.7rem;
     font-weight: 700;
@@ -203,10 +204,9 @@
     border-radius: var(--radius);
     color: var(--text);
     font-size: 0.85rem;
-    outline: none;
   }
   .filter:focus {
-    border-color: var(--border-strong);
+    border-color: var(--accent);
   }
 
   .library {
@@ -234,8 +234,9 @@
     color: var(--text);
   }
   .game.active {
-    background: var(--bg-active);
-    color: var(--text);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
   }
   .thumb {
     position: relative;
