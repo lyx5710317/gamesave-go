@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { settings, toast, askConfirm, gameList, navigate, pairingRequests } from '../lib/stores.js';
+  import { guardNavigation, reviewChanges, settings, toast, askConfirm, gameList, navigate, pairingRequests } from '../lib/stores.js';
   import { api, native } from '../lib/api.js';
   import { locale, t } from '../lib/i18n.js';
   import { theme } from '../lib/theme.js';
@@ -8,7 +8,11 @@
   export let params = {};
   $: params;
 
-  let tab = 'general';
+  let tab = params.tab ?? 'general';
+  let saved = '';
+  let resetLimits = false;
+  $: dirty = !!draft && JSON.stringify(draft) !== saved;
+  onMount(() => guardNavigation(() => !busy && !pruning && (!dirty || reviewChanges(save))));
   let draft = null;
   let busy = false;
   let pruning = false;
@@ -30,9 +34,25 @@
   async function cleanUpSnapshots() {
     pruning = true;
     try {
-      // Save the limit first so the cleanup uses it, then prune everything.
-      await api.post('/api/settings', draft);
-      const res = await api.post('/api/snapshots/prune', { applyDefaultToAll: true });
+      const applyDefaultToAll = resetLimits;
+      const plan = await api.get('/api/snapshots/prune-preview?applyDefaultToAll=' + applyDefaultToAll);
+      if (!plan?.preview) throw new Error('Missing cleanup preview');
+      if (!plan.snapshots && !plan.conflicts && !plan.resets) {
+        toast($t('settings.cleanup.none'));
+        return;
+      }
+      const warning = $t('settings.cleanup.summary', plan)
+        + (plan.conflicts ? '\n' + $t('settings.cleanup.conflicts', plan) : '')
+        + (plan.resets ? '\n' + $t('settings.cleanup.resets', plan) : '');
+      if (!await askConfirm(warning, {
+        title: $t('settings.cleanup.title'), confirmText: $t('settings.cleanup.confirm'), danger: true
+      })) return;
+      const res = await api.post('/api/snapshots/prune', { applyDefaultToAll, preview: plan.preview });
+      resetLimits = false;
+      if (res.removed !== plan.snapshots) {
+        toast($t('settings.cleanup.partial', res), 'error');
+        return;
+      }
       const mb = (res.freedBytes / 1048576).toFixed(1);
       toast(
         res.removed > 0
@@ -51,13 +71,14 @@
     draft = structuredClone($settings);
     // older daemons may omit cloudSync from the settings payload
     draft.cloudSync ??= {
-      enabled: true, provider: 'local', url: '', username: '', password: '', headers: '{}', folderId: ''
+      enabled: false, provider: 'local', url: '', username: '', password: '', headers: '{}', folderId: ''
     };
     // Older daemons predate the separate manual-snapshot budget; 0 is the
     // "keep forever" default, so an omitted value behaves as it should.
     draft.defaultMaxManualSnapshots ??= 0;
     // Older daemons predate the update channel; stable is the default.
     draft.updateChannel ??= 'stable';
+    saved = JSON.stringify(draft);
   }
 
   async function save() {
@@ -66,9 +87,12 @@
       const updated = await api.post('/api/settings', draft);
       settings.set(updated);
       draft = structuredClone(updated);
+      saved = JSON.stringify(draft);
       toast($t('settings.saved'), 'success');
+      return true;
     } catch (e) {
       toast($t('settings.error.save'), 'error');
+      return false;
     } finally {
       busy = false;
     }
@@ -427,7 +451,11 @@
       </div>
       <div class="field" style="margin-bottom: 0;">
         <div>
-          <button class="btn small" disabled={pruning} on:click={cleanUpSnapshots}>
+          <label class="check">
+            <input type="checkbox" disabled={pruning} bind:checked={resetLimits} />
+            {$t('settings.cleanup.apply')}
+          </label>
+          <button class="btn small" disabled={pruning || busy || (resetLimits && dirty)} on:click={cleanUpSnapshots}>
             {pruning ? $t('settings.cleanup.cleaning') : $t('settings.cleanup.action')}
           </button>
         </div>
@@ -536,7 +564,8 @@
   {/if}
 
   <div class="save-bar">
-    <button class="btn primary" disabled={busy} on:click={save}>{$t('settings.saveChanges')}</button>
+    {#if dirty}<span class="hint">{$t('edit.title')}</span>{/if}
+    <button class="btn primary" disabled={busy || pruning || !dirty} on:click={save}>{$t('settings.saveChanges')}</button>
   </div>
 {/if}
 
@@ -714,6 +743,13 @@
     width: 78px;
   }
   .save-bar {
+    position: sticky;
+    bottom: -24px;
+    z-index: 2;
+    padding: 12px 0;
+    align-items: center;
+    gap: 12px;
+    background: var(--bg);
     display: flex;
     justify-content: flex-end;
     margin-top: 16px;

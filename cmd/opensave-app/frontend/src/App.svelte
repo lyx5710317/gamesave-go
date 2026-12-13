@@ -179,7 +179,9 @@
     {:else if ready}
       <Sidebar />
       <main>
-        <svelte:component this={views[$view.name] ?? Home} params={$view.params} />
+        {#key $view.name === 'game' ? $view.params.gameId : $view.name}
+          <svelte:component this={views[$view.name] ?? Home} params={$view.params} />
+        {/key}
       </main>
     {:else}
       <div class="boot-loading">

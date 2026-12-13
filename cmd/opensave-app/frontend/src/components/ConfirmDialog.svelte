@@ -3,43 +3,50 @@
   import { backdropClose } from '../lib/backdrop.js';
   import { t } from '../lib/i18n.js';
 
-  let confirmBtn;
+  // Native modality keeps focus inside. Enter activates only the focused button.
+  function show(node) {
+    node.showModal();
+    node.querySelector($confirmRequest.danger ? '.cancel' : '.primary').focus();
+    return { destroy: () => node.close() };
+  }
 
-  // Focus the primary action as soon as the dialog appears so Enter/Escape
-  // work immediately, like a native dialog would.
-  $: if ($confirmRequest && confirmBtn) confirmBtn.focus();
-
-  function onKeydown(e) {
-    if (!$confirmRequest) return;
-    if (e.key === 'Escape') answerConfirm(false);
-    if (e.key === 'Enter') answerConfirm(true);
+  function cancel() {
+    answerConfirm(false);
   }
 </script>
 
-<svelte:window on:keydown={onKeydown} />
-
 {#if $confirmRequest}
-  <div class="backdrop" use:backdropClose={() => answerConfirm(false)} role="presentation">
-    <div class="modal card" role="alertdialog" aria-modal="true" aria-label={$confirmRequest.title ?? $t('dialog.title')}>
+  <dialog class="backdrop" role="alertdialog" aria-label={$confirmRequest.title ?? $t('dialog.title')}
+    use:show use:backdropClose={cancel} on:cancel|preventDefault={cancel}>
+    <div class="modal card">
       <h3>{$confirmRequest.title ?? $t('dialog.title')}</h3>
       <p class="message">{$confirmRequest.message}</p>
       <div class="actions">
-        <button class="btn" on:click={() => answerConfirm(false)}>{$confirmRequest.cancelText ?? $t('dialog.cancel')}</button>
+        <button class="btn cancel" on:click={cancel}>{$confirmRequest.cancelText ?? $t('dialog.cancel')}</button>
+        {#if $confirmRequest.secondaryText}
+          <button class="btn" on:click={() => answerConfirm('secondary')}>{$confirmRequest.secondaryText}</button>
+        {/if}
         <button
           class="btn primary"
           class:danger={$confirmRequest.danger}
-          bind:this={confirmBtn}
           on:click={() => answerConfirm(true)}
         >
           {$confirmRequest.confirmText ?? $t('dialog.confirm')}
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
   .backdrop {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    color: var(--text);
     position: fixed;
     inset: 0;
     background: var(--scrim);
@@ -49,7 +56,10 @@
     z-index: 96; /* above the conflict modal (90) — confirms are always the top question */
     padding: 32px;
   }
+  .backdrop::backdrop { background: transparent; }
   .modal {
+    max-height: 100%;
+    overflow: auto;
     width: min(440px, 100%);
     background: var(--bg-raised);
     border: 1px solid var(--border-strong);
@@ -66,6 +76,7 @@
     font-size: 0.92rem;
     line-height: 1.5;
     margin: 0 0 18px;
+    white-space: pre-line;
     word-break: break-word;
   }
   .actions {

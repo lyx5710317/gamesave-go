@@ -1,5 +1,5 @@
 <script>
-  import { gameList, toast, cloudAuthEvent, cloudUploadEvent, backupProgressEvent, askConfirm, settings } from '../lib/stores.js';
+  import { guardNavigation, reviewChanges, gameList, toast, cloudAuthEvent, cloudUploadEvent, backupProgressEvent, askConfirm, settings } from '../lib/stores.js';
   import { api, native } from '../lib/api.js';
   import { backdropClose } from '../lib/backdrop.js';
   import { onMount, onDestroy } from 'svelte';
@@ -19,6 +19,9 @@
   $: params;
 
   let config = null;
+  let savedConfig = null;
+  $: dirty = !!config && JSON.stringify(config) !== JSON.stringify(savedConfig);
+  onMount(() => guardNavigation(() => !busy && (!dirty || reviewChanges(save))));
   let cloudConfigLoadError = '';
   let localPreview = null;
   let localPreviewBusy = false;
@@ -165,6 +168,7 @@
       config = recommendJianguoyunForUnset(settings.cloudSync ?? {
         enabled: false, provider: 'local', url: '', username: '', password: '', headers: '{}', folderId: ''
       });
+      savedConfig = structuredClone(config);
       // OAuth tokens survive a provider switch (so switching back reconnects
       // instantly) — but only the OAuth provider they belong to is
       // "connected"; never badge local/webdav/webhook off someone's tokens.
@@ -184,7 +188,9 @@
     try {
       settings.set(await api.post('/api/settings', { cloudSync: config }));
       await load(); // never keep an entered application password in the form
+      if (!config) return false;
       toast($t('cloud.toast.settingsSaved'), 'success');
+      return true;
     } catch (e) {
       toast(e.message, 'error');
     } finally {

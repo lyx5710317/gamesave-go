@@ -58,8 +58,29 @@ export const gameList = derived(games, ($games) =>
 
 export const conflictCount = derived(conflicts, ($c) => Object.keys($c).length);
 
-export function navigate(name, params = {}) {
+let leaveGuard;
+export function guardNavigation(check) {
+  leaveGuard = check;
+  return () => { if (leaveGuard === check) leaveGuard = null; };
+}
+
+export async function navigate(name, params = {}) {
+  const current = get(view);
+  if (get(confirmRequest)) return;
+  if (current.name === name && name !== 'home' && name !== 'game') return;
+  if (leaveGuard && !(await leaveGuard())) return;
+  if (get(view) !== current) return;
   view.set({ name, params });
+}
+
+export async function reviewChanges(save) {
+  const tr = get(t);
+  const choice = await askConfirm(tr('edit.unsaved'), {
+    title: tr('edit.title'), cancelText: tr('edit.stay'),
+    secondaryText: tr('edit.discard'), confirmText: tr('edit.saveLeave')
+  });
+  if (choice === 'secondary') return true;
+  return choice === true && await save();
 }
 
 // In-app confirmation dialog (replaces window.confirm, which renders as
@@ -68,7 +89,9 @@ export function navigate(name, params = {}) {
 export const confirmRequest = writable(null); // {title, message, confirmText, cancelText, danger, resolve}
 export function askConfirm(message, opts = {}) {
   return new Promise((resolve) => {
+    if (get(confirmRequest)) return resolve(false);
     confirmRequest.set({
+      secondaryText: opts.secondaryText,
       // Resolve omitted labels in the dialog's active language, including
       // language changes while it is open. Keep explicit caller labels.
       title: opts.title ?? null,

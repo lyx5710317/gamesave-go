@@ -1,6 +1,7 @@
 <script>
   import { fileRestoreFailureKey, restorePreflightFailureKey, snapshotComment as displaySnapshotComment } from '../lib/snapshotRestore.js';
-  import { games, navigate, toast, syncActivity, askConfirm } from '../lib/stores.js';
+  import { onMount, onDestroy } from 'svelte';
+  import { games, settings, view, guardNavigation, reviewChanges, navigate, toast, syncActivity, askConfirm } from '../lib/stores.js';
   import { api, native, coverURL, gameCover } from '../lib/api.js';
   import { addExclusion, addNegation, removeDirectExclusion } from '../lib/ignorerules.js';
   import { manualUploadOutcome } from '../lib/uploadActivity.js';
@@ -21,7 +22,7 @@
     trainerLoading = true;
     try {
       const result = await api.get(`/api/games/${encodeURIComponent(gameId)}/trainer-name`);
-      if (params.gameId !== gameId) return;
+      if (disposed || params.gameId !== gameId) return;
       const url = flingTrainerSearchURL(result.name);
       if (url) native.openExternal(url);
       else trainerManual = true;
@@ -42,23 +43,17 @@
   let busy = false;
   let browsing = null; // {snapshotId, files}
 
-  // GameDetail is reused (not remounted) when navigating between games, so
-  // reset per-game view state whenever the game id changes — otherwise the
-  // previous game's cloud list / open file browser would leak across.
-  let loadedFor = null;
-  $: if (params.gameId !== loadedFor) {
-    loadedFor = params.gameId;
-    tab = 'snapshots';
-    browsing = null;
-    cloudSnaps = null;
-    cloudLoading = false;
-    trainerLoading = false;
-    trainerManual = false;
-    trainerName = '';
-  }
+  // App keys the whole screen by game ID, including pending requests and drafts.
+  let disposed = false;
+  onDestroy(() => {
+    disposed = true;
+    clearTimeout(previewTimer);
+  });
 
-  // Editable per-game configuration (loaded from the game, saved via PATCH).
   let cfg = null;
+  let savedConfig = '';
+  $: changedConfig = !!game && !!cfg && JSON.stringify(cfg) !== savedConfig;
+  onMount(() => guardNavigation(() => !changedConfig || (!busy && reviewChanges(saveConfig))));
   $: if (game && (cfg === null || cfg._id !== game.id)) {
     cfg = {
       _id: game.id,
@@ -70,6 +65,7 @@
       maxManualSnapshots: game.maxManualSnapshots ?? 0,
       syncIgnore: game.syncIgnore ?? ''
     };
+    savedConfig = JSON.stringify(cfg);
   }
   // Cover preview for the config editor: a custom URL wins, else the proxied
   // Steam art for the App ID being edited.
@@ -90,27 +86,19 @@
   $: excludedCount = (saveFiles ?? []).filter((f) => f.excluded).length;
 
   // Reset with the game, like the other per-game view state above.
-  $: if (params.gameId !== filesLoadedFor) {
-    filesLoadedFor = params.gameId;
-    showFiles = false;
-    saveFiles = null;
-    filesError = '';
-  }
-  let filesLoadedFor = null;
-
-  // Ask the daemon to judge a rule list against the real folders. The rules
-  // are sent rather than saved first: the point of a verdict is watching it
-  // change as you type, and saving to find out would mean writing a rule to
-  // discover whether it was the rule you meant.
+  let fileRequest = 0;
   async function refreshSaveFiles(rulesText) {
-    if (!game) return;
+    if (!game || disposed) return;
+    const request = ++fileRequest;
     try {
       const q = encodeURIComponent(rulesText ?? '');
       const res = await api.get(`/api/games/${game.id}/save-files?rules=${q}`);
+      if (request !== fileRequest || disposed) return;
       saveFiles = res?.files ?? [];
       filesTruncated = !!res?.truncated;
       filesError = '';
     } catch (e) {
+      if (request !== fileRequest || disposed) return;
       filesError = $locale === 'zh-CN' ? $t('game.filesError') : e.message;
     }
   }
@@ -167,14 +155,16 @@
   const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1024).toFixed(1) + ' KB');
 
   async function run(label, fn) {
-    if (busy) return;
+    if (busy || disposed) return false;
     busy = true;
     try {
       await fn();
       if (label) toast(label, 'success');
+      return true;
     } catch (e) {
       const safetyKey = fileRestoreFailureKey(e) || restorePreflightFailureKey(e);
       toast(safetyKey ? $t(safetyKey) : ($locale === 'zh-CN' && !/\p{Script=Han}/u.test(e.message) ? $t('game.operationFailed') : e.message), 'error');
+      return false;
     } finally {
       busy = false;
     }
@@ -248,13 +238,17 @@
     if (!(await askConfirm($t('game.untrackConfirm', { name: game.name }), { title: $t('game.untrackTitle'), confirmText: $t('game.untrack'), danger: true }))) return;
     const gameId = game.id;
     const gameName = game.name;
-    await run($t('game.untracked'), () => api.del(`/api/games/${gameId}`));
-    navigate('home');
+    if (changedConfig) {
+      toast($t('edit.saveFirst'), 'error');
+      return;
+    }
+    if (!await run($t('game.untracked'), () => api.del(`/api/games/${gameId}`))) return;
+    if (disposed || $view.params.gameId !== gameId) return;
+    savedConfig = JSON.stringify(cfg);
+    await navigate('home');
 
-    // Cloud copies would otherwise linger forever — offer to clean them up.
     try {
-      const settings = await api.get('/api/settings');
-      if (settings.cloudSync?.enabled) {
+      if ($settings?.cloudSync?.enabled) {
         if (
           await askConfirm(
             $t('game.cloudDeleteConfirm', { name: gameName }),
@@ -262,6 +256,10 @@
           )
         ) {
           const res = await api.post(`/api/cloud/delete-game/${gameId}`);
+          if (res.failed > 0) {
+            toast($t('game.deletePartial', res), 'error');
+            return;
+          }
           toast(
             res.deleted > 0
               ? $t('game.cloudDeleted', { count: res.deleted })
@@ -397,7 +395,7 @@
     const ok = await askConfirm(message, { title: $t('game.linkTitle'), confirmText: $t('game.link') });
     if (!ok) return;
     const canonicalId = game.id;
-    await run($t('game.linked'), () => api.post(`/api/games/${canonicalId}/link`, { alias: linkTarget }));
+    if (!await run($t('game.linked'), () => api.post(`/api/games/${canonicalId}/link`, { alias: linkTarget }))) return;
     linkTarget = '';
     await loadAliases();
   }
@@ -419,7 +417,8 @@
       return;
     }
     appIdError = '';
-    await run($t('game.configSaved'), () =>
+    const submitted = JSON.stringify(cfg);
+    const ok = await run($t('game.configSaved'), () =>
       api.patch(`/api/games/${game.id}`, {
         appId,
         exePath: cfg.exePath,
@@ -430,6 +429,8 @@
         syncIgnore: cfg.syncIgnore ?? ''
       })
     );
+    if (ok) savedConfig = submitted;
+    return ok && submitted === JSON.stringify(cfg);
   }
 
   async function browseExe() {
@@ -438,20 +439,25 @@
   }
 
   // ── Cloud explorer ───────────────────────────────────────────────
+  let cloudFailed = false;
+  $: cloudEnabled = !!$settings?.cloudSync?.enabled;
   async function loadCloudSnaps() {
+    if (disposed || cloudLoading || !cloudEnabled) return;
     cloudLoading = true;
+    cloudFailed = false;
     cloudSnaps = null;
     try {
-      cloudSnaps = await api.get(`/api/cloud/snapshots/${game.id}`);
-    } catch (e) {
-      toast($locale === 'zh-CN' ? $t('game.cloudLoadFailed') : e.message, 'error');
-      cloudSnaps = [];
+      const list = await api.get(`/api/cloud/snapshots/${game.id}`);
+      if (!Array.isArray(list)) throw new Error('Invalid cloud inventory');
+      cloudSnaps = list;
+    } catch {
+      cloudFailed = true;
     } finally {
       cloudLoading = false;
     }
   }
 
-  $: if (game && tab === 'cloud' && cloudSnaps === null && !cloudLoading) loadCloudSnaps();
+  $: if (game && tab === 'cloud' && cloudEnabled && cloudSnaps === null && !cloudFailed && !cloudLoading) loadCloudSnaps();
 
   const restoreCloud = async (snap) => {
     if (!(await askConfirm($t('game.restoreCloudConfirm', { id: snap.snapshotId }), { title: $t('game.restoreCloudTitle'), confirmText: $t('game.downloadRestore') }))) return;
@@ -487,8 +493,7 @@
   }
 
   async function savePath() {
-    await run($t('game.pathUpdated'), () => api.patch(`/api/games/${game.id}`, { savePath: pathDraft }));
-    editPath = false;
+    if (await run($t('game.pathUpdated'), () => api.patch(`/api/games/${game.id}`, { savePath: pathDraft }))) editPath = false;
   }
 
 </script>
@@ -653,19 +658,25 @@
           <p class="cloud-sub">{$t('game.cloudSubtitle')}</p>
         </div>
         <div class="cloud-actions">
-          <button class="btn small" disabled={busy} on:click={loadCloudSnaps}>↻ {$t('game.refresh')}</button>
-          <button class="btn small primary" disabled={busy} on:click={uploadToCloud}>↑ {$t('game.uploadLocal')}</button>
+          <button class="btn small" disabled={busy || cloudLoading || !cloudEnabled} on:click={loadCloudSnaps}>↻ {$t('game.refresh')}</button>
+          <button class="btn small primary" disabled={busy || cloudLoading || !cloudEnabled} on:click={uploadToCloud}>↑ {$t('game.uploadLocal')}</button>
         </div>
       </div>
 
-      {#if cloudLoading}
+      {#if !cloudEnabled}
+        <div class="cloud-empty">{$t('game.cloudDisabled')}
+          <button class="btn small" on:click={() => navigate('cloud', { tab: 'setup' })}>{$t('nav.cloud')}</button>
+        </div>
+      {:else if cloudFailed}
+        <div class="cloud-empty" role="alert">{$t('game.cloudLoadFailed')}
+          <button class="btn small" on:click={loadCloudSnaps}>{$t('edit.retry')}</button>
+        </div>
+      {:else if cloudLoading}
         <div class="cloud-loading"><span class="cspin"></span> {$t('game.cloudLoading')}</div>
       {:else if !cloudSnaps || cloudSnaps.length === 0}
         <div class="cloud-empty">
           <p>{$t('game.cloudEmpty')}</p>
-          <p class="cloud-hint">
-            {$t('game.cloudEmptyBefore')} <button class="linklike" on:click={() => navigate('cloud')}>{$t('nav.cloud')}</button>{$t('game.cloudEmptyAfter')}
-          </p>
+          <p class="cloud-hint">{$t('game.cloudReadyHint')}</p>
         </div>
       {:else}
         <table class="cloud-table">
@@ -1272,14 +1283,6 @@
   .cloud-hint {
     font-size: 0.82rem;
     margin-top: 6px;
-  }
-  .linklike {
-    background: none;
-    border: none;
-    color: var(--accent);
-    cursor: pointer;
-    padding: 0;
-    font: inherit;
   }
   .cspin {
     display: inline-block;
