@@ -1,5 +1,14 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop icon — 2026-12-13
+
+- [x] Use a white rounded tile with a black cloud and a white G across the desktop app, tray and interface. Keep the editable master in `brand/appicon.svg` and tune the 16, 20 and 24 px Windows icons separately.
+- [x] Frontend tests (133), production build and Wails Windows build PASS with Node 24 and Go 1.26.11. Windows extracted all ten icon sizes from the executable and each matched the corresponding PNG. Wails binding generation failed with Go 1.27.3 before the successful build with 1.26.11.
+- [x] Go 1.27.3 verification across two runs. Initial `go test ./...` FAIL after 20-minute timeouts in API, cloud, snapshot and store, including two mock cloud concurrency failures. E2E PASS (653.170s). All 32 remaining packages PASS or had no tests on rerun with a faster local `GOTMPDIR`, including both cloud cases.
+- [x] Reuse the desktop logo for the browser tab and all five local documentation pages. Embed the shared SVG in the Decky menu bundle. Frontend tests (134), production build, Decky build and TypeScript check PASS. Steam Deck hardware testing SKIPPED because no device was used.
+- [x] Wails desktop and NSIS builds PASS. The installer payload matched the portable executable. Windows extracted all ten sizes from the app, installer and an uninstaller captured during a separate NSIS verification build. All matched the approved images. Installation SKIPPED at the owner's request to keep 1.2.0 and both existing shortcuts unchanged.
+- [ ] Investigate an intermittent restore preflight rejection. Follow-up `go test ./...` result was FAIL. Only `TestAdversarial_EmptyFilesAndDirectoriesSurvive` failed (HTTP 409, `restore_changed`). Ten focused repetitions and all seven adversarial tests then passed. The icon changes leave restore logic untouched.
+
 ## Repository audit — 2026-11-25
 
 - [x] Review the Go services and CLI, Windows desktop UI, Decky plugin, dependency manifests, and build/release entry points. Prioritize backup and restore, filesystem changes, remote input, credential handling, and response validation. The tracked-source credential marker scan and installer script syntax checks passed.

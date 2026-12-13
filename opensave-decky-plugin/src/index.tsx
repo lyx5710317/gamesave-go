@@ -7,7 +7,8 @@ import {
 } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useState } from "react";
-import { FaSave } from "react-icons/fa";
+
+declare const appIconUrl: string;
 
 // ── Backend bridge ─────────────────────────────────────────────────────
 
@@ -471,7 +472,7 @@ export default definePlugin(() => {
     name: "OpenSave",
     title: <div className={staticClasses.Title}>OpenSave</div>,
     content: <Content />,
-    icon: <FaSave />,
+    icon: <img src={appIconUrl} style={{ width: "1em", height: "1em" }} alt="" />,
     onDismount() {
       disposeHooks();
     },
