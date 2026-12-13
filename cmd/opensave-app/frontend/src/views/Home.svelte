@@ -2,7 +2,12 @@
   import { gameList, peers, navigate, toast, syncActivity, askConfirm, settings } from '../lib/stores.js';
   import { api, native, coverURL, gameCover } from '../lib/api.js';
   import { backdropClose } from '../lib/backdrop.js';
-  import { t } from '../lib/i18n.js';
+  import Actions from '../components/Actions.svelte';
+  import { syncGames } from '../lib/syncOutcome.js';
+  import { library, search, sortOrder, recordSync, batchBusy } from '../lib/stores.js';
+  import { libraryView } from '../lib/libraryView.js';
+  import { confirmUntrack } from '../lib/untrack.js';
+  import { locale, t } from '../lib/i18n.js';
   // The scan screen's decisions live in a plain module so they can be tested
   // without opening the app — see scan.test.js, where each case is a mistake
   // that actually reached a build.
@@ -17,16 +22,28 @@
 
   export let params = {};
 
-  let showAdd = params.add ?? false;
-  $: if (params.add) showAdd = true;
+  let showAdd = false;
+  let fileMode = false;
+  $: if (params.add) showManualForm();
+
+  function showManualForm() {
+    if (fileMode) newPath = '';
+    fileMode = false;
+    showAdd = true;
+  }
 
   // ── Track-a-game form ────────────────────────────────────────────
   let newName = '';
   let newPath = '';
   let adding = false;
 
-  async function pickFolder() {
-    const dir = await native.selectDirectory($t('home.folderPicker'));
+  async function chooseSource(file) {
+    if (fileMode !== file) newPath = '';
+    fileMode = file;
+    showAdd = true;
+    const dir = file
+      ? await native.selectSaveSource($t('home.chooseFile'))
+      : await native.selectDirectory($t('home.folderPicker'));
     if (dir) newPath = dir;
   }
 
@@ -78,6 +95,7 @@
       newName = '';
       newPath = '';
       showAdd = false;
+      $search = '';
       navigate('game', { gameId: game.id });
     } catch (e) {
       toast(e.message, 'error');
@@ -325,10 +343,30 @@
   }
 
   async function syncAll() {
-    for (const g of $gameList) {
-      api.post(`/api/games/${g.id}/sync`).catch(() => {});
+    if ($batchBusy) return;
+    if (!Object.keys($peers).length) return navigate('devices');
+    if (!onlinePeers.length) return toast($t('sync.offline'), 'error');
+    $batchBusy = true;
+    try {
+      const summary = await syncGames($gameList.map(g => g.id),
+        id => api.post(`/api/games/${id}/sync`), recordSync);
+      toast($t('sync.summary', summary), summary.failed ? 'error' : summary.pending ? 'info' : 'success');
+    } finally {
+      $batchBusy = false;
     }
-    toast($t('home.toast.syncAll'));
+  }
+
+  $: covers = $libraryView === 'covers';
+  $: backupTime = new Intl.DateTimeFormat($locale, {
+    dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23'
+  });
+
+  // A custom image may be unavailable. Try the daemon's cached artwork
+  // once, then leave the game's title in place.
+  function coverFailed(image, appId) {
+    const fallback = coverURL(appId, covers);
+    if (fallback && image.getAttribute('src') !== fallback) image.src = fallback;
+    else image.hidden = true;
   }
 
   // ── Library multi-select ─────────────────────────────────────────
@@ -349,7 +387,7 @@
     libSelectedCount = libSelected.size;
   }
   function selectAllGames() {
-    for (const g of $gameList) libSelected.add(g.id);
+    for (const g of $library) libSelected.add(g.id);
     libSelected = libSelected;
     libSelectedCount = libSelected.size;
   }
@@ -357,27 +395,27 @@
     libSelected = new Set();
     libSelectedCount = 0;
   }
-  $: allSelected = $gameList.length > 0 && libSelectedCount === $gameList.length;
+  $: if ($library) {
+    const ids = new Set($library.map(g => g.id));
+    libSelected = new Set([...libSelected].filter(id => ids.has(id)));
+    libSelectedCount = libSelected.size;
+  }
+  $: allSelected = $library.length > 0 && libSelectedCount === $library.length;
   function toggleSelectAll() {
     if (allSelected) clearLibSelection();
     else selectAllGames();
   }
+  let untracking = false;
   async function untrackSelectedGames() {
-    const n = libSelectedCount;
-    if (n === 0) return;
-    const ok = await askConfirm(
-      $t('home.untrack.message', { count: n }),
-      { title: $t('home.untrack.title'), confirmText: $t('home.untrack.confirm', { count: n }), danger: true }
-    );
-    if (!ok) return;
+    if (untracking) return;
+    untracking = true;
     try {
-      const res = await api.post('/api/games/untrack-bulk', { ids: [...libSelected] });
-      toast($t('home.untrack.success', { count: res.untracked }), 'success');
-    } catch (e) {
-      toast(e.message, 'error');
+      if (await confirmUntrack(libSelected)) {
+        selectMode = false;
+        clearLibSelection();
+      }
     } finally {
-      selectMode = false;
-      clearLibSelection();
+      untracking = false;
     }
   }
 
@@ -395,12 +433,18 @@
 <div class="head">
   <h2 class="page-title">{$t('home.title')}</h2>
   <div class="head-actions">
-    <button class="btn" on:click={scan} disabled={scanning}>
-      {scanning ? $t('home.scanning') : `🔍 ${$t('home.autoScan')}`}
-    </button>
-    <button class="btn" on:click={syncAll} disabled={$gameList.length === 0}>⟳ {$t('home.syncAll')}</button>
-    <button class="btn primary" on:click={() => navigate('devices')}>+ {$t('home.addDevice')}</button>
-    <button class="btn primary" on:click={() => (showAdd = !showAdd)}>+ {$t('home.trackFolder')}</button>
+    {#if Object.keys($peers).length}
+      <button class="btn" on:click={syncAll} disabled={!$gameList.length || $batchBusy}>
+        {$t($batchBusy ? 'sync.batch' : 'home.syncAll')}
+      </button>
+    {:else}
+      <button class="btn" on:click={() => navigate('devices')}>{$t('home.addDevice')}</button>
+    {/if}
+    <Actions primary label={$t('home.add')}>
+      <button class="btn" on:click={scan} disabled={scanning}>{$t(scanning ? 'home.scanning' : 'home.autoScan')}</button>
+      <button class="btn" on:click={() => chooseSource(false)}>{$t('home.chooseFolder')}</button>
+      <button class="btn" on:click={() => chooseSource(true)}>{$t('home.chooseFile')}</button>
+    </Actions>
   </div>
 </div>
 
@@ -416,7 +460,7 @@
         <label for="g-path">{$t('home.trackForm.savePath')}</label>
         <div class="path-row">
           <input id="g-path" placeholder="C:\Users\you\AppData\…" bind:value={newPath} on:keydown={(e) => e.key === 'Enter' && addGame()} />
-          <button class="btn" on:click={pickFolder}>{$t('home.trackForm.browse')}</button>
+          <button class="btn" on:click={() => chooseSource(fileMode)}>{$t('home.trackForm.browse')}</button>
         </div>
       </div>
     </div>
@@ -612,87 +656,148 @@
     <div class="stat-num">{$gameList.length}</div>
     <div class="stat-label">{$t('home.stats.games')}</div>
   </div>
-  <div class="card stat">
+  <button class="card stat" on:click={() => navigate('devices')} title={$t('nav.devices')}>
     <div class="stat-num">{onlinePeers.length}</div>
-    <div class="stat-label">{$t('home.stats.peers')}</div>
-  </div>
-  <div class="card stat">
+    <div class="stat-label">{$t('home.stats.peers')} ↗</div>
+  </button>
+  <button class="card stat" on:click={() => navigate('activity', { tab: 'devices' })}>
     <div class="stat-num">{Object.values($syncActivity).filter((s) => s.state === 'running').length}</div>
-    <div class="stat-label">{$t('home.stats.syncs')}</div>
-  </div>
+    <div class="stat-label">{$t('home.stats.syncs')} ↗</div>
+  </button>
 </div>
 
 {#if $gameList.length === 0}
   <div class="welcome">
-    <div class="welcome-icon">🎮</div>
+    <div class="welcome-icon"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3zM8 14h8m-4-4v8"/></svg></div>
     <h3>{$t('home.welcome.title')}</h3>
     <p>{$t('home.welcome.body')}</p>
     <div class="welcome-actions">
       <button class="btn primary" on:click={scan} disabled={scanning}>
-        {scanning ? $t('home.scanning') : `🔍 ${$t('home.welcome.scan')}`}
+        {scanning ? $t('home.scanning') : $t('home.welcome.scan')}
       </button>
-      <button class="btn" on:click={() => (showAdd = true)}>+ {$t('home.welcome.manual')}</button>
+      <button class="btn" on:click={showManualForm}>+ {$t('home.welcome.manual')}</button>
     </div>
     <p class="welcome-hint">{$t('home.welcome.hint')}</p>
   </div>
 {:else}
   <div class="section-row">
     <h3 class="section">{$t('home.library.title')}</h3>
+    <div class="view-switch" role="group" aria-label={$t('library.view')}>
+      <button type="button" aria-pressed={!covers} on:click={() => ($libraryView = 'grid')}>
+        <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="2" y="2" width="5.5" height="5.5" rx="1" />
+          <rect x="10.5" y="2" width="5.5" height="5.5" rx="1" />
+          <rect x="2" y="10.5" width="5.5" height="5.5" rx="1" />
+          <rect x="10.5" y="10.5" width="5.5" height="5.5" rx="1" />
+        </svg>
+        {$t('library.grid')}
+      </button>
+      <button type="button" aria-pressed={covers} on:click={() => ($libraryView = 'covers')}>
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <rect x="2" y="3" width="9" height="14" rx="1.4" />
+          <path d="M14.5 4v12M18 5v10" />
+        </svg>
+        {$t('library.covers')}
+      </button>
+    </div>
     {#if selectMode}
       <div class="select-bar">
         <span class="select-count">{$t('home.library.selected', { count: libSelectedCount })}</span>
         <button class="btn small" on:click={toggleSelectAll}>
-          {allSelected ? $t('home.library.unselectAll') : $t('home.library.selectAll', { count: $gameList.length })}
+          {allSelected ? $t('home.library.unselectAll') : $t('home.library.selectAll', { count: $library.length })}
         </button>
-        <button class="btn small danger" disabled={libSelectedCount === 0} on:click={untrackSelectedGames}>
+        <button class="btn small danger" disabled={untracking || libSelectedCount === 0} on:click={untrackSelectedGames}>
           {$t('home.library.untrackSelected')}
         </button>
         <button class="btn small" on:click={toggleSelectMode}>{$t('home.trackForm.cancel')}</button>
       </div>
     {:else}
-      <button class="btn small" on:click={toggleSelectMode}>☑ {$t('home.library.select')}</button>
+      <div class="select-bar">
+        <select aria-label={$t('library.sort')} bind:value={$sortOrder}>
+          <option value="name">{$t('library.byName')}</option>
+          <option value="latest">{$t('library.byTime')}</option>
+        </select>
+        <button class="btn small" disabled={!$library.length} on:click={toggleSelectMode}>{$t('home.library.select')}</button>
+      </div>
     {/if}
   </div>
-  <div class="grid">
-    {#each $gameList as game (game.id)}
+  <div class="grid" class:covers>
+    {#each $library as game, index (game.id)}
+      {@const art = gameCover(game, covers)}
       <button
         class="card game-card"
-        class:selecting={selectMode}
         class:selected={selectMode && libSelected.has(game.id)}
+        aria-pressed={selectMode ? libSelected.has(game.id) : undefined}
+        aria-label={game.name}
+        aria-describedby={`game-info-${index}`}
         on:click={() => (selectMode ? toggleLibSelect(game.id) : navigate('game', { gameId: game.id }))}
       >
         {#if selectMode}
-          <div class="gc-check" class:on={libSelected.has(game.id)}>{libSelected.has(game.id) ? '✓' : ''}</div>
+          <span class="gc-check" class:on={libSelected.has(game.id)} aria-hidden="true">{libSelected.has(game.id) ? '✓' : ''}</span>
         {/if}
-        <div class="gc-cover">
-          {#if gameCover(game)}
-            <img
-              src={gameCover(game)}
-              alt=""
-              loading="lazy"
-              on:load={(e) => (e.currentTarget.style.display = '')}
-              on:error={(e) => (e.currentTarget.style.display = 'none')}
-            />
-          {/if}
+        <div class="gc-cover" aria-hidden="true">
           <div class="gc-cover-fallback"><span>{game.name}</span></div>
+          {#if art}
+            {#key `${$libraryView}:${art}`}
+              <img
+                src={art}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                on:load={({ currentTarget: img }) => img.classList.toggle('wide', img.naturalWidth > img.naturalHeight)}
+                on:error={(e) => coverFailed(e.currentTarget, game.appId)}
+              />
+            {/key}
+          {/if}
         </div>
         <div class="gc-body">
-          <div class="gc-name">{game.name}</div>
-          <div class="gc-meta">
-            {$t('home.card.branch')} <strong>{game.activeBranch}</strong>
-            · {$t('home.card.snapshots', { count: Object.values(game.branches ?? {}).reduce((n, b) => n + (b.snapshots?.length ?? 0), 0) })}
+          <div class="gc-name" title={covers ? undefined : game.name}>{game.name}</div>
+          <div id={`game-info-${index}`}>
+            <div class="gc-meta">
+              {#if !covers}
+                <span class="gc-branch" title={game.activeBranch}>{$t('home.card.branch')} <strong>{game.activeBranch}</strong></span>
+                <span aria-hidden="true">·</span>
+              {/if}
+              <span>{$t('home.card.snapshots', { count: game.count })}</span>
+            </div>
+            <div class="gc-date">
+              {#if game.latest}
+                {#if !covers}<span class="saved"></span>{/if}
+                {$t('library.localBackup')}{#if !covers} · {/if}
+                <span class="gc-time">{backupTime.format(game.latest)}</span>
+              {:else}
+                {$t('library.noSnapshot')}
+              {/if}
+            </div>
+            {#if $syncActivity[game.id]?.state === 'running'}
+              <div class="gc-sync">{$t('home.card.syncing', { percentage: $syncActivity[game.id].percentage ?? 0 })}</div>
+            {/if}
           </div>
-          <div class="gc-path" title={game.savePath}>{game.savePath}</div>
-          {#if $syncActivity[game.id]?.state === 'running'}
-            <div class="gc-sync">{$t('home.card.syncing', { percentage: $syncActivity[game.id].percentage ?? 0 })}</div>
-          {/if}
         </div>
       </button>
+    {:else}
+      <div class="empty">
+        <p>{$t('library.empty')}</p>
+        <button class="btn" on:click={() => ($search = '')}>{$t('library.reset')}</button>
+      </div>
     {/each}
   </div>
 {/if}
 
 <style>
+  .saved { display: inline-block; background: var(--success); width: 6px; height: 6px; border-radius: 50%; margin-right: 3px; }
+  button.stat { color: var(--text); cursor: pointer; }
+  button.stat:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+  .select-bar select {
+    color: var(--text-dim);
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    width: auto;
+    font-size: 0.85rem;
+    padding: 5px 10px;
+  }
+  .select-bar select, .select-bar .btn { min-height: 31px; }
   .head {
     display: flex;
     align-items: center;
@@ -740,7 +845,7 @@
   .scan-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -755,7 +860,7 @@
     border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 20px 60px var(--shadow);
   }
   .scan-modal-head {
     display: flex;
@@ -804,7 +909,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
   }
   .scan-type-tabs {
     display: flex;
@@ -823,9 +927,9 @@
     background: var(--bg-hover);
   }
   .scan-type-tabs button.active {
-    background: var(--bg-active);
-    color: var(--text);
-    border-color: var(--border-strong);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
   }
   .scan-type-tabs .count {
     color: var(--text-faint);
@@ -844,7 +948,6 @@
   }
   .cover-tile {
     cursor: pointer;
-    outline: none;
   }
   .cover-art {
     position: relative;
@@ -857,7 +960,7 @@
   }
   .cover-tile:hover .cover-art {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 22px var(--shadow);
   }
   .cover-tile.sel .cover-art {
     border-color: var(--accent);
@@ -884,7 +987,7 @@
     gap: 10px;
     padding: 14px;
     text-align: center;
-    background: linear-gradient(160deg, rgba(138, 99, 244, 0.22), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .cover-emoji {
     font-size: 2.2rem;
@@ -908,13 +1011,13 @@
     height: 24px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .cover-type {
     position: absolute;
@@ -925,8 +1028,8 @@
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 600;
-    background: rgba(0, 0, 0, 0.6);
-    color: var(--text-dim);
+    background: var(--cover-label-bg);
+    color: var(--cover-label-text);
     backdrop-filter: blur(2px);
   }
   .cover-hover {
@@ -942,7 +1045,7 @@
     gap: 6px;
     padding: 12px;
     opacity: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 55%);
+    background: var(--cover-shade);
     transition: opacity 0.12s;
   }
   /* The overlay only appears on hover, so a keyboard user tabbing to these
@@ -972,7 +1075,7 @@
     font-size: 0.68rem;
     font-weight: 700;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   /* Full-width heading separating the already-tracked group from the saves
      you can still add. */
@@ -1073,7 +1176,7 @@
   /* Spans the grid so the folder list reads as a list, not as a tile. */
   .group-detail {
     grid-column: 1 / -1;
-    background: var(--bg-elev, rgba(127, 127, 127, 0.08));
+    background: var(--bg-hover);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 12px 14px;
@@ -1131,8 +1234,8 @@
     color: var(--accent);
   }
   .tag-loc {
-    border-color: var(--ok, var(--accent));
-    color: var(--ok, var(--accent));
+    border-color: var(--success);
+    color: var(--success);
   }
   .tag-alt {
     border-color: var(--warn, var(--border));
@@ -1165,7 +1268,7 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 12px;
-    margin-bottom: 26px;
+    margin-bottom: 20px;
   }
   .stat {
     text-align: center;
@@ -1221,58 +1324,112 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+    gap: 10px 12px;
+  }
+  .grid.covers {
+    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+    gap: 10px;
+  }
+  .grid .empty {
+    grid-column: 1 / -1;
+  }
+  .grid .empty p {
+    margin-bottom: 12px;
   }
   .game-card {
     position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: 11px;
     text-align: left;
     cursor: pointer;
     color: var(--text);
-    transition: border-color 0.12s, transform 0.12s;
+    transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
     padding: 0;
     overflow: hidden;
   }
-  .game-card:hover {
-    border-color: var(--border-strong);
-    transform: translateY(-1px);
+  .covers .game-card {
+    aspect-ratio: 2 / 3;
+    width: 100%;
+    border-radius: 8px;
+    box-shadow: 0 3px 7px var(--shadow);
   }
-  .game-card.selected {
+  .game-card:hover, .game-card:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 4px 12px var(--shadow);
+    transform: translateY(-2px);
+  }
+  .game-card.selected, .covers .game-card.selected {
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
   }
   .gc-check {
     position: absolute;
     top: 8px;
-    left: 8px;
+    right: 8px;
     z-index: 3;
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.55);
-    border: 2px solid #fff;
-    color: #fff;
+    background: var(--cover-label-bg);
+    border: 2px solid var(--cover-label-text);
+    color: var(--cover-label-text);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .gc-check.on {
+    color: var(--on-accent);
     background: var(--accent);
     border-color: var(--accent);
   }
   .section-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
+    gap: 8px;
+    margin-bottom: 10px;
     flex-wrap: wrap;
   }
   .section-row .section {
+    margin-right: auto;
     margin-bottom: 0;
+  }
+  .view-switch {
+    display: inline-flex;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .view-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+    min-height: 25px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .view-switch button:hover {
+    background: var(--bg-hover);
+  }
+  .view-switch button[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .view-switch button:focus-visible {
+    outline-offset: 0;
   }
   .select-bar {
     display: flex;
@@ -1286,9 +1443,16 @@
   }
   .gc-cover {
     position: relative;
+    width: 100%;
     aspect-ratio: 460 / 175;
     background: var(--bg);
     border-bottom: 1px solid var(--border);
+  }
+  .covers .gc-cover {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    border: 0;
   }
   .gc-cover img {
     position: absolute;
@@ -1296,7 +1460,12 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    background: var(--cover-gradient);
     z-index: 1;
+  }
+  /* The daemon can return a horizontal header for games without a poster. */
+  .covers .gc-cover img:global(.wide) {
+    object-fit: contain;
   }
   .gc-cover-fallback {
     position: absolute;
@@ -1305,41 +1474,99 @@
     align-items: center;
     justify-content: center;
     padding: 12px;
-    background: linear-gradient(135deg, rgba(138, 99, 244, 0.16), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .gc-cover-fallback span {
     font-weight: 700;
-    font-size: 1.05rem;
+    font-size: 0.96rem;
     color: var(--text-dim);
     text-align: center;
+    overflow-wrap: anywhere;
     overflow: hidden;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
   }
+  .covers .gc-cover-fallback {
+    background:
+      radial-gradient(ellipse 95% 58% at 95% 105%, var(--accent-border) 0 44%, transparent 45%),
+      radial-gradient(ellipse 120% 72% at 22% 108%, var(--accent-soft) 0 51%, transparent 52%),
+      var(--cover-gradient);
+    box-shadow: inset 4px 0 var(--accent-border);
+  }
+  .covers .gc-cover-fallback span {
+    color: var(--text);
+    font-size: 1.05rem;
+    line-height: 1.45;
+    -webkit-line-clamp: 4;
+  }
   .gc-body {
-    padding: 14px 16px;
+    width: 100%;
+    padding: 8px 11px;
+    line-height: 1.25;
+  }
+  .gc-name, .gc-branch, .gc-date {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .gc-name {
     font-weight: 600;
-    margin-bottom: 6px;
+    font-size: 0.95rem;
+    margin-bottom: 3px;
   }
   .gc-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
     font-size: 0.8rem;
     color: var(--text-dim);
-    margin-bottom: 6px;
+    margin-bottom: 3px;
   }
-  .gc-path {
-    font-size: 0.73rem;
+  .gc-date {
+    font-size: 0.77rem;
     color: var(--text-faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .gc-sync {
-    margin-top: 8px;
+    margin-top: 4px;
     font-size: 0.78rem;
     color: var(--accent);
     font-weight: 600;
+  }
+  .covers .gc-body {
+    position: absolute;
+    bottom: 0;
+    z-index: 2;
+    padding: 30px 10px 10px;
+    background: linear-gradient(transparent, rgba(6, 12, 22, 0.88) 30%, #060c16);
+    color: var(--cover-label-text);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .covers .gc-time {
+    display: block;
+  }
+  .covers .gc-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .covers .gc-meta, .covers .gc-date, .covers .gc-sync {
+    color: var(--cover-label-text);
+    line-height: 1.35;
+  }
+  .covers .game-card:is(:hover, :focus-visible) .gc-body {
+    opacity: 1;
+  }
+  .covers .game-card:is(:hover, :focus-visible) .gc-cover-fallback span {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .game-card, .covers .gc-body { transition: none; }
+    .game-card:hover, .game-card:focus-visible { transform: none; }
   }
 </style>

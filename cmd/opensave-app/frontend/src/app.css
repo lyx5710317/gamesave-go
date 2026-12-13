@@ -1,24 +1,81 @@
-/* OpenSave theme — Hydra-launcher-inspired: near-black surfaces, soft
-   grays, rounded cards, pill controls. */
-
-:root {
+/* Both the main window and the Settings miniatures use these palettes. */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #0c0c0d;
   --bg-sidebar: #111112;
   --bg-raised: #17171a;
   --bg-hover: #1f1f23;
   --bg-active: #26262b;
   --border: #232328;
-  --border-strong: #303038;
+  --border-strong: #41434c;
   --text: #e8e8ea;
-  --text-dim: #9a9aa3;
-  --text-faint: #5e5e66;
-  --accent: #8a63f4;
-  --accent-hover: #9b7af7;
-  --accent-soft: rgba(138, 99, 244, 0.14);
-  --success: #4ade80;
-  --warn: #fbbf24;
-  --danger: #d95757;
-  --danger-hover: #e46b6b;
+  --text-dim: #b0b4be;
+  --text-faint: #939ba9;
+  --accent: #78aeff;
+  --accent-hover: #94bfff;
+  --on-accent: #0b1b31;
+  --accent-soft: #172b47;
+  --accent-border: #345889;
+  --success: #61d995;
+  --success-soft: #133525;
+  --success-border: #286648;
+  --on-success: #092516;
+  --warn: #ffbe6b;
+  --warn-soft: #412b17;
+  --warn-border: #87552c;
+  --danger: #ff9096;
+  --danger-soft: #421f26;
+  --danger-border: #913e49;
+  --danger-hover: #582932;
+  --scrim: #0000009e;
+  --shadow: #0000007a;
+  --scroll: #464852;
+  --scroll-hover: #636671;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f7fb;
+  --bg-sidebar: #fff;
+  --bg-raised: #fff;
+  --bg-hover: #edf2f8;
+  --bg-active: #e3eaf3;
+  --border: #dce3ed;
+  --border-strong: #b9c6d8;
+  --text: #182337;
+  --text-dim: #465873;
+  --text-faint: #596980;
+  --accent: #1764d8;
+  --accent-hover: #1054b8;
+  --on-accent: #fff;
+  --accent-soft: #e7f0ff;
+  --accent-border: #a5c5f6;
+  --success: #116e44;
+  --success-soft: #e8f7ef;
+  --success-border: #98d6b7;
+  --on-success: #fff;
+  --warn: #984703;
+  --warn-soft: #fff1df;
+  --warn-border: #eab16b;
+  --danger: #b42638;
+  --danger-soft: #ffebee;
+  --danger-border: #eda4ae;
+  --danger-hover: #ffdde2;
+  --scrim: #0e1d3359;
+  --shadow: #162b4b29;
+  --scroll: #becadc;
+  --scroll-hover: #94a5bc;
+}
+
+:root {
+  --danger-fill: #bd2434;
+  --danger-fill-hover: #a51d2c;
+  --on-danger: #fff;
+  --cover-label-bg: rgba(8, 14, 24, 0.78);
+  --cover-label-text: #fff;
+  --cover-gradient: linear-gradient(155deg, var(--accent-soft), var(--bg-raised));
+  --cover-shade: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 55%);
   --radius: 10px;
   --radius-lg: 14px;
   --sidebar-w: 252px;
@@ -53,18 +110,18 @@ textarea {
   user-select: text;
 }
 
-/* Checkboxes and radios are drawn rather than left native. The OS control is
-   a hard-edged square in the system's own accent colour, which reads as a
-   foreign object dropped onto a card full of pill buttons and rounded
-   surfaces. These are circles in our purple, so a control that is on looks
-   like it belongs to the same app as everything around it.
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
-   Checkbox and radio are deliberately identical — same circle, same purple
-   fill, same white dot. "On" should look like one thing everywhere, not two
-   things depending on which element a view happened to use.
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
 
-   Defined globally: a checkbox styled per-view is a checkbox that looks
-   different in the one view somebody forgets. */
+/* Consistent selection controls across both themes. */
 input[type='checkbox'],
 input[type='radio'] {
   appearance: none;
@@ -73,7 +130,7 @@ input[type='radio'] {
   width: 17px;
   height: 17px;
   margin: 0;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--text-faint);
   border-radius: 50%;
   background: var(--bg);
   cursor: pointer;
@@ -93,7 +150,7 @@ input[type='radio']::after {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--on-accent);
   transform: scale(0);
   transition: transform 0.13s ease;
 }
@@ -112,12 +169,6 @@ input[type='radio']:checked {
 input[type='checkbox']:checked::after,
 input[type='radio']:checked::after {
   transform: scale(1);
-}
-
-input[type='checkbox']:focus-visible,
-input[type='radio']:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 input[type='checkbox']:disabled,
@@ -143,11 +194,11 @@ input[type='radio']:disabled {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2c2c33;
+  background: var(--scroll);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a3a42;
+  background: var(--scroll-hover);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -180,18 +231,18 @@ input[type='radio']:disabled {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .btn.primary:hover {
   background: var(--accent-hover);
 }
 .btn.danger {
-  background: rgba(217, 87, 87, 0.16);
-  border-color: rgba(217, 87, 87, 0.4);
-  color: #f1a3a3;
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 .btn.danger:hover {
-  background: rgba(217, 87, 87, 0.28);
+  background: var(--danger-hover);
 }
 .btn.small {
   padding: 5px 11px;
@@ -223,9 +274,9 @@ input[type='radio']:disabled {
   color: var(--text);
 }
 .pill-tabs button.active {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #111;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 
 .card {
@@ -255,10 +306,10 @@ input[type='radio']:disabled {
   border-radius: var(--radius);
   color: var(--text);
   font-size: 0.93rem;
-  outline: none;
 }
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field textarea:focus {
   border-color: var(--accent);
 }
 .field .hint {
@@ -287,15 +338,15 @@ input[type='radio']:disabled {
   font-weight: 600;
 }
 .badge.online {
-  background: rgba(74, 222, 128, 0.13);
+  background: var(--success-soft);
   color: var(--success);
 }
 .badge.offline {
-  background: rgba(158, 158, 168, 0.12);
+  background: var(--bg-hover);
   color: var(--text-faint);
 }
 .badge.warn {
-  background: rgba(251, 191, 36, 0.13);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 

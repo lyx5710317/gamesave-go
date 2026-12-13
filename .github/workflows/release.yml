@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -150,6 +150,26 @@ jobs:
               --set-icon "cmd/opensave-app/build/windows/icon.ico"
           done
 
+      # Wails packages the unstamped binary. Reuse its generated installer
+      # project so both download options deliver the same versioned application.
+      - name: Repack and verify the stamped Windows application
+        shell: pwsh
+        working-directory: cmd/opensave-app/build/windows/installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = (Resolve-Path '../../bin/GameSaveGo.exe').Path
+          & makensis "-DARG_WAILS_AMD64_BINARY=$app" project.nsi
+          if ($LASTEXITCODE) { throw 'NSIS repack failed' }
+          $installer = '../../bin/GameSave Go-amd64-installer.exe'
+          $extract = Join-Path $env:RUNNER_TEMP 'check-installed-app'
+          & 7z e $installer "-o$extract" 'GameSave Go.exe' -y
+          if ($LASTEXITCODE) { throw 'Could not extract the installer' }
+          $installed = Join-Path $extract 'GameSave Go.exe'
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash $installed).Hash) {
+            throw 'Installed and portable applications differ'
+          }
+          Move-Item -LiteralPath $installer -Destination '../../bin/GameSaveGo.Setup.exe' -Force
+
       # Attest the final bytes after rcedit. This proves the build source and
       # workflow, but is not an Authenticode signature or SmartScreen bypass.
       - name: Attest Windows release files
@@ -210,7 +230,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -451,21 +471,21 @@ jobs:
           # block; if a tag is ever re-cut, tidy the release body by hand.
           generate_release_notes: true
           body: |
-            GameSave Go v1.3.0 改进了 Google Drive 备份、上传状态提示和设备同步安全性。
+            GameSave Go v1.3.1 新增游戏库封面视图和明暗主题，改进了备份管理，并修复了代码审计中发现的问题。
 
             ## 本次更新
 
-            - 同一程序内，自动和手动备份同时处理同名快照时只发起一次 Google Drive 上传。
-            - Google Drive 上传中断后可查询服务端进度并续传。遇到结果不确定或 HTTP 409 冲突时，程序使用原先预留的文件 ID 和 SHA-256 核验快照。
-            - 「活动 → 云备份」可查看本次运行的上传结果、失败原因和处理建议，系统日志有独立标签页。
-            - 接收设备同步新跟踪的游戏时，接收端需要批准具体的本地存档路径。配对确认需要本机发起的配对操作，已保存的设备密钥需要解除配对后才能更换。
-            - 修复 Linux 单文件存档的恢复与设备间同步，目录存档仍会拦截经过符号链接的文件路径。
+            - 游戏库可以切换紧凑网格和竖版封面。切换时保留搜索、排序和多选状态，本机会记住上次选择。
+            - 标题栏可切换明亮和暗色主题，桌面图标换成白底黑云和字母 G。
+            - 支持直接选择单个存档文件或文件夹。活动记录分开展示本地快照、云备份和设备同步。
+            - 清理前可预览将移除的快照和冲突分支，默认保留每款游戏的自定义上限。
 
-            ## 验证范围
+            ## 修复与升级提醒
 
-            使用专用 Google 账号、模拟存档和两套隔离 Windows 环境完成了授权、续传、409 恢复和手动存档恢复。恢复内容与原快照哈希一致，恢复前的存档保存在经验证的安全快照中。
-
-            两个独立客户端同时上传仍可能产生同名文件。遇到多个同名快照时，程序拒绝恢复并保留当前存档。自然会话过期、实际配额耗尽和服务限流采用故障注入覆盖。详细结果见仓库的 `docs/GOOGLE_DRIVE_BACKUP_SAFETY.md`。
+            - 修复设置校验失败时云端配置可能已被改写的问题。**更换 WebDAV 或 Webhook 地址后，请为新地址重新填写所需的自定义请求头。** 地址未变时保留原配置。
+            - 拒绝格式错误的批量取消跟踪和快照清理请求。批量取消跟踪只处理确认时的游戏，部分完成时会提示核对。
+            - 修复连续同步时结果提前消失、回退版本误报升级及更新记录混入上游版本的问题。
+            - 修复首次同步多个存档文件时，另一台设备读取未写完的文件清单而误报冲突的问题。
 
             ## Windows 下载
 

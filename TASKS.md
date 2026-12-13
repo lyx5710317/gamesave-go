@@ -1,5 +1,55 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop v1.3.1 audit and release — 2026-12-13
+
+- [x] Supersede the first unpublished Windows candidate. A subsequent govulncheck scan using Go 1.26.11 reported three reachable standard library advisories. Require Go 1.26.12 for CI and releases. Repeat Windows and Linux scans PASS with zero reachable findings. Windows Go tests (E2E 627.172s), vet, desktop builds and both CI runs passed on this toolchain.
+- [x] Investigate an intermittent Linux test failure. Reproduced a false first-sync conflict on Windows (1/10, then 2/24 with tracing) when a peer read a file list after only two of five files had arrived. Serialize LAN and relay manifest scans with the incoming batch for that game. Leave block requests, other games and conflict decisions independent. Focused P2P tests and 24/24 repetitions of `TestMultiFileSync_OneSidedEditsNeverConflict` PASS after the fix. Final build and test records are in PR #11.
+- [x] Reproduce invalid settings partially applying, custom headers following a changed address, malformed cleanup and untrack requests executing, and a prior sync timer clearing a newer result. Validate settings before mutation, serialize API settings edits, reset destination-specific headers, validate batch actions and bind desktop confirmations to the original game IDs. Preserve immediate CLI pruning.
+- [x] Use desktop release notes in English and Simplified Chinese instead of comparing desktop versions with upstream core releases. Skip greetings on rebuild and downgrade. Repack the Windows installer after stamping and compare the extracted executable before attestation.
+- [x] Local PASS `go test ./...` (Go 1.27.3, E2E 623.688s, subsequent cached rerun), `go vet ./...`, `go mod verify`, desktop version and linker checks, `npm test` (169), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). NSIS repack and payload hash check passed in an isolated staging folder. Browser fixtures verified cancellation and changing Webhook and WebDAV destinations. SKIPPED live provider operations, Steam Deck hardware, native install and upgrade. The existing 1.2.0 app, uninstaller and two shortcuts retained their original hashes.
+- [x] Desktop npm audit and Decky runtime audit PASS. Updated the Decky build dependency cross-spawn to 7.1.2. First Rollup process failed to exit after emitting files. Clean install, TypeScript check and build then passed.
+- [ ] Full Decky developer dependency audit FAIL with seven moderate entries through glob and minimatch. npm reported no automatic fix. Revisit the Decky build preset when a compatible upgrade is available.
+
+## Desktop game library views — 2026-12-13
+
+- [x] Compact the default Grid and add a 2:3 Covers view to the home library. Share filtering, ordering, selection and navigation. Persist only the layout on this device. Use custom art, cached Steam artwork or a title placeholder. Show details on hover and keyboard focus.
+- [x] PASS `go test ./...` (Go 1.27.3, cached E2E), `npm test` (163), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). The extracted installer payload matched the portable binary.
+- [x] PASS isolated browser checks for both languages and themes, missing or wide art, keyboard navigation, multi-select, reload, unavailable storage and lazy loading with 240 games. At 960, 1280, 1440 and 1920 px the Grid fit 3, 4, 5 and 7 columns. Covers fit 5, 7, 8 and 12. SKIPPED live Steam downloads in favor of repeatable image fixtures and native installation to preserve 1.2.0. Verified the existing executable, uninstaller and two shortcuts retained their hashes.
+
+## Desktop workflows — 2026-12-13
+
+- [x] Isolate game detail state, keep failed saves editable, guard unsaved settings, use native keyboard confirmation and stop on failed untracking. Preview cleanup with saved per-game budgets, explicit override, conflict branch counts and a changed-plan check.
+- [x] Share game search and ordering. Add file and folder selection, local snapshot dates, grouped history, explicit sync outcomes and device retry. Keep four primary destinations and add return links.
+- [x] Separate backup overview, cloud library and setup. Use a read-only inventory check, visible failure states, bilingual settings and five activity filters. Current-session transfers and retained snapshots have distinct scopes.
+- [x] PASS `go test ./...` (Go 1.27.3, 20-minute package timeout, E2E 591.859s), `npm test` (155), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). Extracted installer payload matched the portable executable.
+- [x] PASS isolated browser checks at 960×600 for both themes and languages, safe cancellation, stale replies, failure and retry, cleanup scope, first use, filtering and settings navigation. SKIPPED real cloud writes, physical device pairing and native installation. The installed 1.2.0 executable, uninstaller and two shortcuts retained their hashes.
+
+## Desktop themes — 2026-12-13
+
+- [x] Replace purple with lake blue in light mode and pale blue in dark mode. Share palette variables across the desktop UI, dialogs and theme previews. Keep dark as the default and persist changes locally from either the title bar or Settings without submitting the settings draft.
+- [x] Go suite PASS with a 20-minute package timeout (E2E 605.043s). Desktop Go tests after packaging, frontend tests (141), production frontend build, Wails build and NSIS build PASS. The installer payload matches the portable executable.
+- [x] Browser checks with fixture data PASS for both themes, keyboard switching, Chinese and English, reload, unavailable storage, unsaved settings, and the 960×600 layout. Native WebView2 installation testing SKIPPED to preserve the installed 1.2.0. The existing app, uninstaller and shortcuts retained their original hashes.
+
+## Desktop icon — 2026-12-13
+
+- [x] Use a white rounded tile with a black cloud and a white G across the desktop app, tray and interface. Keep the editable master in `brand/appicon.svg` and tune the 16, 20 and 24 px Windows icons separately.
+- [x] Frontend tests (133), production build and Wails Windows build PASS with Node 24 and Go 1.26.11. Windows extracted all ten icon sizes from the executable and each matched the corresponding PNG. Wails binding generation failed with Go 1.27.3 before the successful build with 1.26.11.
+- [x] Go 1.27.3 verification across two runs. Initial `go test ./...` FAIL after 20-minute timeouts in API, cloud, snapshot and store, including two mock cloud concurrency failures. E2E PASS (653.170s). All 32 remaining packages PASS or had no tests on rerun with a faster local `GOTMPDIR`, including both cloud cases.
+- [x] Reuse the desktop logo for the browser tab and all five local documentation pages. Embed the shared SVG in the Decky menu bundle. Frontend tests (134), production build, Decky build and TypeScript check PASS. Steam Deck hardware testing SKIPPED because no device was used.
+- [x] Wails desktop and NSIS builds PASS. The installer payload matched the portable executable. Windows extracted all ten sizes from the app, installer and an uninstaller captured during a separate NSIS verification build. All matched the approved images. Installation SKIPPED at the owner's request to keep 1.2.0 and both existing shortcuts unchanged.
+- [ ] Investigate an intermittent restore preflight rejection. Follow-up `go test ./...` result was FAIL. Only `TestAdversarial_EmptyFilesAndDirectoriesSurvive` failed (HTTP 409, `restore_changed`). Ten focused repetitions and all seven adversarial tests then passed. The icon changes leave restore logic untouched.
+
+## Repository audit — 2026-11-25
+
+- [x] Review the Go services and CLI, Windows desktop UI, Decky plugin, dependency manifests, and build/release entry points. Prioritize backup and restore, filesystem changes, remote input, credential handling, and response validation. The tracked-source credential marker scan and installer script syntax checks passed.
+- [x] Stage legacy and selected-game backup exports beside the destination. Publish after ZIP and Brotli finalization and file flush. Refuse selected-game export destinations inside the selected save locations. Regression tests cover preserving an existing export after both kinds of failure and replacing it after a successful export.
+- [x] Validate a size-bounded Ludusavi download before replacing the manifest cache. Regression tests confirm that a successful HTTP response with malformed or empty YAML preserves the previous cache.
+- [x] Report interrupted daemon responses as errors in the CLI. Report malformed success responses and preserve HTTP error status in the desktop client. Add focused coverage for both clients.
+- [x] Verify Windows credential writes and removals before saving related settings. Retry an unconfirmed change at most three times and include uncertain changes in settings rollback. Before the repair, the Webhook upload test missed the configured header 7 times in 100 runs and the protected cloud settings test also reproduced intermittent failures. The protected settings test passed 30 repetitions after the repair. The Webhook test passed a separate 100-run check.
+- [x] Update Go to 1.26.11, Brotli to 1.2.7, and the affected desktop and Decky toolchain dependencies. The `govulncheck` source scans reported zero symbol and imported-package findings on Windows and for the Linux core, CLI and relay. The scans list 21 Windows and 20 Linux advisories in required modules outside the imported packages. Desktop `npm audit` and Decky `npm audit --omit=dev` reported zero findings. The Decky development dependency chain still reports four moderate findings with no compatible automatic fix. Decky build, Python syntax checks and Linux CLI/relay cross-build passed.
+- [x] Verify focused Go tests, all 133 desktop frontend tests, the frontend production build, and the Wails Windows build.
+- [ ] Investigate intermittent sync after adding exclusions. The Windows Go full run on `fc3f858` reported 169 passing end-to-end cases and failed `TestIgnore_AddingARuleLaterShouldNotHoldUpTheSave` after the peer retained the previous save version. That test passed four isolated repetitions. The earlier full run passed all 170 end-to-end cases and failed the Windows Webhook case addressed above. `go vet ./...` passed on the final source.
+
 ## Desktop v1.3.0 — upstream safety and cloud activity
 
 - [x] Review upstream 2.4.1 (`346d9bd`) and 2.5.0-beta.1 (`1fb85e4`) against the fork. Adapt directory and pairing checks as separate changes; evaluate cold startup, watcher and higher-cost sync improvements independently.

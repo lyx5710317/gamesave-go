@@ -2,7 +2,7 @@
   import { toasts } from '../lib/stores.js';
 </script>
 
-<div class="toasts">
+<div class="toasts" role="status" aria-live="polite">
   {#each $toasts as t (t.id)}
     <div class="toast {t.kind}">{t.message}</div>
   {/each}
@@ -12,6 +12,7 @@
   .toasts {
     position: fixed;
     bottom: 40px;
+    pointer-events: none;
     right: 20px;
     display: flex;
     flex-direction: column;
@@ -25,14 +26,14 @@
     border-radius: var(--radius);
     font-size: 0.88rem;
     max-width: 380px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 6px 24px var(--shadow);
     animation: slide-in 0.18s ease-out;
   }
   .toast.success {
-    border-color: rgba(74, 222, 128, 0.4);
+    border-color: var(--success-border);
   }
   .toast.error {
-    border-color: rgba(217, 87, 87, 0.5);
+    border-color: var(--danger-border);
   }
   @keyframes slide-in {
     from {

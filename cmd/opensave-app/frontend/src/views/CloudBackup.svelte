@@ -1,24 +1,26 @@
 <script>
-  import { gameList, toast, cloudAuthEvent, cloudUploadEvent, backupProgressEvent, askConfirm, settings } from '../lib/stores.js';
+  import { guardNavigation, reviewChanges, gameList, toast, cloudAuthEvent, cloudUploadEvent, backupProgressEvent, askConfirm, settings } from '../lib/stores.js';
   import { api, native } from '../lib/api.js';
   import { backdropClose } from '../lib/backdrop.js';
   import { onMount, onDestroy } from 'svelte';
-  import { t } from '../lib/i18n.js';
+  import Actions from '../components/Actions.svelte';
+  import { locale, t } from '../lib/i18n.js';
   import { summarizeLocalPreview, summarizeRemoteInventory, summarizeRemoteVault, summarizeJoinOverlap } from '../lib/localPreview.js';
   import CloudUploadActivity from '../components/CloudUploadActivity.svelte';
   import { manualUploadOutcome } from '../lib/uploadActivity.js';
   import { backupImportFailureKey, restorePreflightFailureKey } from '../lib/snapshotRestore.js';
   import { cloudVerificationFeedback, cloudArchiveFailureKey, cloudVerificationFailureKey, cloudReadFailureKey } from '../lib/cloudVerification.js';
-  import { JIANGUOYUN_BASE_URL, JIANGUOYUN_REMOTE_FOLDER, recommendJianguoyunForUnset, selectCloudProvider } from '../lib/jianguoyun.js';
+  import { hasDestination, JIANGUOYUN_BASE_URL, JIANGUOYUN_REMOTE_FOLDER, recommendJianguoyunForUnset, selectCloudProvider } from '../lib/jianguoyun.js';
   import { isTemporarilyHiddenProvider, visibleCloudProviders } from '../lib/cloudProviderVisibility.js';
 
-  // All routed views share the same component contract. This page currently
-  // needs no route parameters, but accepting them keeps dynamic navigation
-  // warning-free and leaves room for future deep links.
   export let params = {};
   $: params;
 
   let config = null;
+  let savedConfig = null;
+  $: dirty = !!config && JSON.stringify(config) !== JSON.stringify(savedConfig);
+  $: addressChanged = config?.provider === savedConfig?.provider && config?.url !== savedConfig?.url;
+  onMount(() => guardNavigation(() => !busy && !uploading && (!dirty || reviewChanges(save))));
   let cloudConfigLoadError = '';
   let localPreview = null;
   let localPreviewBusy = false;
@@ -52,7 +54,27 @@
   let cloudGames = null; // grouped explorer data (null = not loaded yet)
   let cloudBrowseFailure = null; // fixed translation key, never provider text
   let browsing = false;
-  let cloudOpen = false; // cloud snapshot browser modal
+  let tab = params.tab ?? '';
+  let connection = '';
+  $: destination = providers.find(p => p.id === savedConfig?.provider);
+  $: canRead = savedConfig?.enabled && hasDestination(savedConfig);
+
+  async function checkConnection() {
+    connection = '';
+    await browseCloud();
+    connection = cloudBrowseFailure || 'cloud.readable';
+  }
+
+  async function setTab(next) {
+    if (busy || uploading || browsing || tab === next) return;
+    if (dirty) {
+      if (!await reviewChanges(save)) return;
+      if (dirty) config = structuredClone(savedConfig);
+    }
+    connection = '';
+    tab = next;
+    if (next === 'library' && canRead) openCloudBrowser();
+  }
   let cloudFilter = '';
   let cloudTab = 'all'; // all | cloud | local
   let detailId = null; // gameId drilled into (null = tile grid)
@@ -160,11 +182,16 @@
     remotePreviewSummary = null;
     remoteVault = null;
     try {
-      const settings = await api.get('/api/settings');
-      if (settings.cloudSyncError) throw new Error($t('cloud.jianguoyun.protectedUnavailable'));
-      config = recommendJianguoyunForUnset(settings.cloudSync ?? {
+      const loaded = await api.get('/api/settings');
+      if (loaded.cloudSyncError) throw new Error($t('cloud.jianguoyun.protectedUnavailable'));
+      settings.set(loaded);
+      config = recommendJianguoyunForUnset(loaded.cloudSync ?? {
         enabled: false, provider: 'local', url: '', username: '', password: '', headers: '{}', folderId: ''
       });
+      // The API masks stored headers as "{}". Keep the secret input empty.
+      config = { ...config, headers: '' };
+      savedConfig = structuredClone(config);
+      if (!tab) tab = hasDestination(config) ? 'overview' : 'setup';
       // OAuth tokens survive a provider switch (so switching back reconnects
       // instantly) — but only the OAuth provider they belong to is
       // "connected"; never badge local/webdav/webhook off someone's tokens.
@@ -184,7 +211,10 @@
     try {
       settings.set(await api.post('/api/settings', { cloudSync: config }));
       await load(); // never keep an entered application password in the form
+      if (!config) return false;
+      if (hasDestination(config)) tab = 'overview';
       toast($t('cloud.toast.settingsSaved'), 'success');
+      return true;
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -194,7 +224,7 @@
 
   async function disconnectJianguoyun() {
     if (!(await askConfirm($t('cloud.jianguoyun.disconnectConfirm'), {
-      title: $t('cloud.jianguoyun.disconnect'), confirmText: $t('cloud.jianguoyun.disconnect')
+      title: $t('cloud.jianguoyun.disconnect'), confirmText: $t('cloud.jianguoyun.disconnect'), danger: true
     }))) return;
     busy = true;
     try {
@@ -209,6 +239,7 @@
   }
 
   async function clearCustomHeaders() {
+    if (!await askConfirm($t('cloud.headersConfirm'), {confirmText: $t('cloud.fields.removeHeaders'), danger: true})) return;
     busy = true;
     try {
       settings.set(await api.post('/api/settings', { cloudSync: { clearHeaders: true } }));
@@ -276,7 +307,7 @@
       // you had only selected drops you back onto the stored one, and the
       // section you were filling in disappears as though nothing happened.
       await load();
-      config.provider = provider;
+      if (config) config = selectCloudProvider(config, provider);
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -362,7 +393,9 @@
     // keep the current listing visible while refreshing so the detail view
     // doesn't flash back to the loading spinner mid-upload
     try {
-      cloudGames = await api.get('/api/cloud/browse');
+      const inventory = await api.get('/api/cloud/browse');
+      if (!Array.isArray(inventory)) throw new Error('Invalid cloud inventory');
+      cloudGames = inventory;
     } catch (e) {
       cloudBrowseFailure = cloudReadFailureKey(e);
       cloudGames = null; // Do not present a stale inventory as actionable.
@@ -374,19 +407,13 @@
   }
 
   function openCloudBrowser() {
-    cloudOpen = true;
+    cloudGames = null;
     cloudFilter = '';
     cloudTab = 'all';
     detailId = null;
     browseCloud();
   }
-  const closeCloudBrowser = () => {
-    cloudOpen = false;
-    detailId = null;
-  };
-
-  // One tile per game — tracked games and cloud-only games merged, so the
-  // grid can both browse what's up there and upload what isn't yet.
+  // Merge the latest confirmed inventory with tracked games.
   $: cloudMap = new Map((cloudGames ?? []).map((g) => [g.gameId, g]));
   $: tiles = [
     ...(cloudGames ?? []).map((g) => {
@@ -439,7 +466,11 @@
   );
 
   const restoreCloud = async (gameId, file) => {
-    if (!(await askConfirm($t('cloud.restore.message', { snapshot: file.snapshotId }), { title: $t('cloud.restore.title'), confirmText: $t('cloud.restore.confirm') }))) return;
+    const description = $t('game.restoreCloudConfirm', {
+      id: file.snapshotId, branch: file.branch, size: fmtSize(file.sizeBytes),
+      time: new Date(file.createdTime).toLocaleString($locale)
+    });
+    if (!(await askConfirm(description, { title: $t('cloud.restore.title'), confirmText: $t('cloud.restore.confirm'), danger: true }))) return;
     busy = true;
     try {
       await api.post(`/api/cloud/restore/${gameId}`, { fileName: file.name });
@@ -631,7 +662,15 @@
 
 {#if !config}
   <p class="quiet" role={cloudConfigLoadError ? 'alert' : undefined}>{cloudConfigLoadError || $t('cloud.loading')}</p>
+  {#if cloudConfigLoadError}<button class="btn" on:click={load}>{$t('edit.retry')}</button>{/if}
 {:else}
+  <div class="pill-tabs cloud-nav">
+    {#each ['overview', 'library', 'setup'] as item}
+      <button class:active={tab === item} aria-pressed={tab === item} disabled={busy || browsing || uploading}
+        on:click={() => setTab(item)}>{$t('cloud.tab.' + item)}{item === 'setup' && dirty ? ' •' : ''}</button>
+    {/each}
+  </div>
+  {#if tab === 'setup'}
   <div class="card">
     <div class="provider-label" style="margin-top: 0;">{$t('cloud.selectProvider')}</div>
     <div class="provider-grid">
@@ -708,7 +747,7 @@
     {:else if config.provider === 'webdav'}
       <div class="field">
         <label for="cb-url">{$t('cloud.fields.webdavUrl')}</label>
-        <input id="cb-url" bind:value={config.url} placeholder="https://nas.local/dav/gamesavego/" />
+        <input id="cb-url" bind:value={config.url} on:input={() => config.password = ''} placeholder="https://nas.local/dav/gamesavego/" />
       </div>
       <div class="two">
         <div class="field">
@@ -717,7 +756,7 @@
         </div>
         <div class="field">
           <label for="cb-pass">{$t('cloud.fields.password')}</label>
-          <input id="cb-pass" type="password" autocomplete="new-password" bind:value={config.password} placeholder={config.passwordConfigured ? $t('cloud.fields.secretConfigured') : ''} />
+          <input id="cb-pass" type="password" autocomplete="new-password" bind:value={config.password} placeholder={config.passwordConfigured && !addressChanged ? $t('cloud.fields.secretConfigured') : ''} />
         </div>
       </div>
     {:else if config.provider === 'baidu'}
@@ -725,12 +764,14 @@
     {:else if config.provider === 'webhook'}
       <div class="field">
         <label for="cb-hook">{$t('cloud.fields.webhookUrl')}</label>
-        <input id="cb-hook" bind:value={config.url} />
+        <input id="cb-hook" bind:value={config.url} on:input={() => config.headers = ''} />
       </div>
       <div class="field">
         <label for="cb-headers">{$t('cloud.fields.headers')}</label>
-        <input id="cb-headers" bind:value={config.headers} placeholder={config.headersConfigured ? $t('cloud.fields.secretConfigured') : '{"Authorization": "Bearer …"}'} />
-        {#if config.headersConfigured}
+        <input id="cb-headers" type="password" autocomplete="new-password" bind:value={config.headers} placeholder={config.headersConfigured && !addressChanged ? $t('cloud.fields.secretConfigured') : '{"Authorization": "Bearer …"}'} />
+        {#if config.headersConfigured && addressChanged}
+          <p class="quiet">{$t('cloud.fields.headersChanged')}</p>
+        {:else if config.headersConfigured}
           <button class="btn small danger" disabled={busy} on:click={clearCustomHeaders}>{$t('cloud.fields.removeHeaders')}</button>
         {/if}
       </div>
@@ -880,7 +921,8 @@
     </div>
   </div>
 
-  <h3 class="section">{$t('cloud.joinPreview.section')}</h3>
+  <details class="diagnostics">
+    <summary>{$t('cloud.diagnostics')}</summary>
   <div class="card preview-card">
     <div class="export-row">
       <div>
@@ -972,18 +1014,31 @@
     {/if}
   </div>
 
-  <CloudUploadActivity />
-
-  <h3 class="section">{$t('cloud.snapshots.section')}</h3>
-  <div class="card export-row">
-    <div>
-      <h3>{$t('cloud.snapshots.browseTitle')}</h3>
-      <p class="quiet">
-        {$t('cloud.snapshots.browseHint')}
-      </p>
-    </div>
-    <button class="btn primary" on:click={openCloudBrowser}>☁️ {$t('cloud.snapshots.browse')}</button>
-  </div>
+  </details>
+  {:else if tab === 'overview'}
+    <section class="card overview">
+      <div class="target">
+        <div class="target-icon">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d={iconPaths[destination?.icon] ?? iconPaths.cloud} /></svg>
+        </div>
+        <div>
+          <h3>{hasDestination(savedConfig) && destination ? $t(destination.labelKey) : $t('cloud.status.notConfigured')}</h3>
+          <p class="quiet">{$t(!savedConfig.enabled ? 'cloud.status.disabled' : canRead ? 'cloud.mirroring' : 'cloud.setupNeeded')}</p>
+        </div>
+      </div>
+      <div class="overview-actions">
+        {#if canRead}
+          <button class="btn" disabled={browsing} on:click={checkConnection}>{$t(browsing ? 'cloud.loading' : 'cloud.test')}</button>
+          <button class="btn primary" disabled={browsing} on:click={() => setTab('library')}>{$t('cloud.snapshots.browse')}</button>
+        {:else}
+          <button class="btn primary" on:click={() => setTab('setup')}>{$t('cloud.tab.setup')}</button>
+        {/if}
+      </div>
+      {#if connection}
+        <p class="test-result" class:failure={!!cloudBrowseFailure} role="status">{$t(connection)}</p>
+      {/if}
+    </section>
+    <CloudUploadActivity />
 
   <h3 class="section">{$t('cloud.backupFile.section')}</h3>
   <div class="card export-row">
@@ -998,6 +1053,12 @@
       <button class="btn primary" disabled={busy} on:click={openExportPicker}>{$t('cloud.backupFile.export')}</button>
     </div>
   </div>
+  {:else if !canRead}
+    <div class="card">
+      <p class="quiet">{$t(savedConfig.enabled ? 'cloud.setupNeeded' : 'cloud.status.disabled')}</p>
+      <button class="btn" on:click={() => setTab('setup')}>{$t('cloud.tab.setup')}</button>
+    </div>
+  {/if}
 {/if}
 
 {#if exportOpen}
@@ -1010,7 +1071,7 @@
     <div class="cloud-modal">
       <div class="cloud-modal-head">
         <div>
-          <h2>📦 {$t('cloud.export.title')}</h2>
+          <h2>{$t('cloud.export.title')}</h2>
           <p class="cloud-modal-sub">
             {#if !exportItems}
               {$t('cloud.export.looking')}
@@ -1111,7 +1172,7 @@
     <div class="cloud-modal import-modal">
       <div class="cloud-modal-head">
         <div>
-          <h2>📥 {$t('cloud.import.title')}</h2>
+          <h2>{$t('cloud.import.title')}</h2>
           <p class="cloud-modal-sub"><code>{importSrc}</code></p>
         </div>
         <div class="cloud-head-actions">
@@ -1169,17 +1230,11 @@
   </div>
 {/if}
 
-{#if cloudOpen}
-  <div
-    class="cloud-overlay"
-    use:backdropClose={closeCloudBrowser}
-    on:keydown={(e) => e.key === 'Escape' && closeCloudBrowser()}
-    role="presentation"
-  >
-    <div class="cloud-modal">
+{#if config && tab === 'library' && canRead}
+    <div class="cloud-modal inline-library">
       <div class="cloud-modal-head">
         <div>
-          <h2>☁️ {$t('cloud.browser.title')}</h2>
+          <h2>{$t('cloud.browser.title')}</h2>
           <p class="cloud-modal-sub">
             {#if browsing}
               {$t('cloud.browser.reading')}
@@ -1191,10 +1246,10 @@
           </p>
         </div>
         <div class="cloud-head-actions">
-          <button class="btn small" disabled={browsing} on:click={browseCloud}>
+          <button class="btn small" disabled={browsing || busy || uploading} on:click={browseCloud}>
             {browsing ? $t('cloud.loading') : $t('cloud.browser.refresh')}
           </button>
-          <button class="btn icon" on:click={closeCloudBrowser} title={$t('cloud.common.close')}>✕</button>
+
         </div>
       </div>
 
@@ -1220,7 +1275,7 @@
             </span>
           </div>
           {#if detailTile.tracked}
-            <button class="btn small" disabled={uploading} on:click={() => uploadLocal(detailTile.id)}>
+            <button class="btn small" disabled={busy || uploading || browsing} on:click={() => uploadLocal(detailTile.id)}>
               {uploading ? $t('cloud.browser.uploading') : `⬆ ${$t('cloud.browser.uploadLocal')}`}
             </button>
           {/if}
@@ -1262,25 +1317,27 @@
                 </button>
                 <button
                   class="btn small primary"
-                  disabled={busy || !detailTile.tracked}
+                  disabled={busy || uploading || browsing || !detailTile.tracked}
                   title={detailTile.tracked ? $t('cloud.browser.restoreTitle') : $t('cloud.browser.trackFirst')}
                   on:click={() => restoreCloud(detailTile.id, f)}
                 >
                   {$t('cloud.restore.confirm')}
                 </button>
+                <Actions label={$t('edit.more')}>
                 <button
                   class="btn small danger"
-                  disabled={busy}
+                  disabled={busy || uploading || browsing}
                   title={$t('cloud.browser.deleteTitle')}
                   on:click={() => deleteCloud(detailTile.cloud, f)}
                 >
                   {$t('cloud.delete.confirm')}
                 </button>
+                </Actions>
               </div>
             {/each}
           {:else}
             <div class="cloud-empty">
-              <div class="cloud-empty-icon">☁️</div>
+              <div class="cloud-empty-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={iconPaths.cloud}/></svg></div>
               <p>{$t('cloud.browser.noGameSnapshots')}</p>
               <p class="quiet">{$t('cloud.browser.useUploadBefore')} <strong>{$t('cloud.browser.uploadLocal')}</strong> {$t('cloud.browser.useUploadAfter')}</p>
             </div>
@@ -1288,7 +1345,7 @@
         </div>
         <div class="cloud-modal-foot">
           <span class="quiet">{$t('cloud.browser.deleteHint')}</span>
-          <button class="btn" on:click={closeCloudBrowser}>{$t('cloud.common.close')}</button>
+          <button class="btn small" on:click={() => setTab('overview')}>{$t('cloud.tab.overview')}</button>
         </div>
       {:else if cloudGames}
         <!-- tile grid -->
@@ -1319,7 +1376,7 @@
                     <img src={tile.coverUrl} alt={tile.name} loading="lazy" on:error={(e) => (e.currentTarget.style.display = 'none')} />
                   {/if}
                   <div class="cover-fallback">
-                    <span class="cover-emoji">{tile.cloud ? '☁️' : '💾'}</span>
+                    <svg class="cover-emoji" viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d={tile.cloud ? iconPaths.cloud : iconPaths.folder}/></svg>
                     <span class="cover-fallback-name">{tile.name}</span>
                   </div>
                   {#if tile.cloud}
@@ -1347,14 +1404,27 @@
 
         <div class="cloud-modal-foot">
           <span class="quiet">{$t('cloud.browser.help')}</span>
-          <button class="btn" on:click={closeCloudBrowser}>{$t('cloud.common.close')}</button>
+          <button class="btn small" on:click={() => setTab('overview')}>{$t('cloud.tab.overview')}</button>
         </div>
       {/if}
     </div>
-  </div>
 {/if}
 
 <style>
+  .cloud-nav { margin-bottom: 18px; }
+  .overview, .target, .overview-actions { display: flex; gap: 12px; align-items: center; }
+  .overview { margin-bottom: 14px; justify-content: space-between; flex-wrap: wrap; }
+  .overview-actions { flex-wrap: wrap; gap: 8px; }
+  .target h3 { font-size: 1.06rem; }
+  .target-icon { padding: 12px; display: flex; border-radius: 14px; color: var(--accent); background: var(--accent-soft); }
+  .test-result { flex-basis: 100%; color: var(--success); font-size: 0.85rem; }
+  .failure { color: var(--danger); }
+  .diagnostics { margin-top: 18px; }
+  .diagnostics summary { cursor: pointer; margin-bottom: 12px; font-weight: 600; }
+  .cloud-modal.inline-library { width: 100%; height: auto; min-height: 240px; box-shadow: none; }
+  .inline-library .cover-art { aspect-ratio: 1 / 1; }
+  .inline-library .cloud-modal-list { overflow: visible; }
+  .inline-library .cloud-toolbar, .inline-library .cloud-row { flex-wrap: wrap; }
   .cloud-enable { margin-top: 18px; }
   .cloud-read-error { padding: 28px; }
   .cloud-read-error p { color: var(--text-dim); line-height: 1.7; }
@@ -1362,7 +1432,7 @@
   .preview-card .export-row { padding: 0; }
   .preview-card h4 { margin: 16px 0 6px; }
   .preview-summary { margin: 14px 0 0; }
-  .preview-warning { color: var(--danger, #e5484d); margin: 12px 0; }
+  .preview-warning { color: var(--danger); margin: 12px 0; }
   .preview-list { list-style: none; padding: 0; margin: 0 0 12px; max-height: 240px; overflow: auto; }
   .preview-list li { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--border); }
   .head {
@@ -1502,13 +1572,13 @@
     height: 20px;
     border-radius: 50%;
     background: var(--success);
-    color: #0c0c0d;
+    color: var(--on-success);
     font-size: 0.72rem;
     font-weight: 800;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .two {
     display: grid;
@@ -1534,8 +1604,8 @@
     align-items: center;
     gap: 14px;
     padding: 16px 18px;
-    background: rgba(74, 222, 128, 0.05);
-    border: 1px solid rgba(74, 222, 128, 0.3);
+    background: var(--success-soft);
+    border: 1px solid var(--success-border);
     border-radius: var(--radius-lg);
   }
   .acct-icon {
@@ -1579,7 +1649,7 @@
     height: 8px;
     border-radius: 50%;
     background: var(--success);
-    box-shadow: 0 0 6px rgba(74, 222, 128, 0.6);
+    box-shadow: 0 0 6px var(--success-border);
     flex-shrink: 0;
   }
   .auth-code {
@@ -1638,7 +1708,7 @@
   .cloud-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1653,7 +1723,7 @@
     border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 20px 60px var(--shadow);
   }
   .cloud-modal-head {
     display: flex;
@@ -1713,7 +1783,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
   }
   .cloud-tabs {
     display: flex;
@@ -1732,9 +1801,9 @@
     background: var(--bg-hover);
   }
   .cloud-tabs button.active {
-    background: var(--bg-active);
-    color: var(--text);
-    border-color: var(--border-strong);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
   }
   .cloud-tabs .count {
     color: var(--text-faint);
@@ -1755,7 +1824,6 @@
   }
   .cover-tile {
     cursor: pointer;
-    outline: none;
   }
   .cover-art {
     position: relative;
@@ -1768,7 +1836,7 @@
   }
   .cover-tile:hover .cover-art {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 22px var(--shadow);
   }
   .cover-art img {
     position: absolute;
@@ -1789,7 +1857,7 @@
     gap: 10px;
     padding: 14px;
     text-align: center;
-    background: linear-gradient(160deg, rgba(138, 99, 244, 0.22), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .cover-emoji {
     font-size: 2.2rem;
@@ -1813,11 +1881,12 @@
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 600;
-    background: rgba(0, 0, 0, 0.6);
-    color: var(--text-dim);
+    background: var(--cover-label-bg);
+    color: var(--cover-label-text);
     backdrop-filter: blur(2px);
   }
   .cover-type.in-cloud {
+    background: var(--accent-soft);
     color: var(--accent);
   }
   .cover-hover {
@@ -1829,7 +1898,7 @@
     justify-content: center;
     padding: 12px;
     opacity: 0;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 55%);
+    background: var(--cover-shade);
     transition: opacity 0.12s;
   }
   .cover-tile:hover .cover-hover {
@@ -1943,7 +2012,7 @@
   }
   .cover-tile:hover .cover-art {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 8px 22px var(--shadow);
   }
   .cover-tile.sel .cover-art {
     border-color: var(--accent);
@@ -1968,7 +2037,7 @@
     gap: 10px;
     padding: 14px;
     text-align: center;
-    background: linear-gradient(160deg, rgba(138, 99, 244, 0.22), rgba(138, 99, 244, 0.04));
+    background: var(--cover-gradient);
   }
   .cover-emoji {
     font-size: 2.2rem;
@@ -1992,13 +2061,13 @@
     height: 24px;
     border-radius: 50%;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 0.8rem;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 6px var(--shadow);
   }
   .cover-type {
     position: absolute;
@@ -2009,8 +2078,8 @@
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 600;
-    background: rgba(0, 0, 0, 0.6);
-    color: var(--text-dim);
+    background: var(--cover-label-bg);
+    color: var(--cover-label-text);
     backdrop-filter: blur(2px);
   }
   .cover-name {
@@ -2057,10 +2126,10 @@
   }
   .mode-option.selected {
     border-color: var(--accent);
-    background: var(--bg-hover, rgba(128, 128, 128, 0.06));
+    background: var(--bg-hover);
   }
   .mode-option.danger-option.selected {
-    border-color: var(--danger, #e5484d);
+    border-color: var(--danger);
   }
   .mode-title {
     font-weight: 600;

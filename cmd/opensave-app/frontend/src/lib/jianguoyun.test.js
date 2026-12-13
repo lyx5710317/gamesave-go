@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { JIANGUOYUN_BASE_URL, JIANGUOYUN_REMOTE_FOLDER, recommendJianguoyunForUnset, selectCloudProvider } from './jianguoyun.js';
+import { hasDestination, JIANGUOYUN_BASE_URL, JIANGUOYUN_REMOTE_FOLDER, recommendJianguoyunForUnset, selectCloudProvider } from './jianguoyun.js';
 import { translate } from './i18n.js';
 
 describe('Jianguoyun preset', () => {
+  it('discards custom headers when changing providers before saving', () => {
+    const draft = { provider: 'webhook', headers: '{"X-Example":"demo"}', headersConfigured: true };
+    expect(selectCloudProvider(draft, 'webdav')).toMatchObject({ headers: '', headersConfigured: false });
+    expect(selectCloudProvider(draft, 'webhook')).toBe(draft);
+  });
+
+  it('separates an unset destination from an existing, possibly paused destination', () => {
+    expect(hasDestination(recommendJianguoyunForUnset({provider:'local', url:''}))).toBe(false);
+    expect(hasDestination({provider:'jianguoyun', enabled:false, passwordConfigured:true})).toBe(true);
+    expect(hasDestination({provider:'local', url:'D:/Backups'})).toBe(true);
+    expect(hasDestination({provider:'google_drive', tokens:{userEmail:'test@example.invalid'}})).toBe(true);
+  });
+
   it('uses the official base and a separate application folder', () => {
     expect(JIANGUOYUN_BASE_URL).toBe('https://dav.jianguoyun.com/dav/');
     expect(JIANGUOYUN_BASE_URL + JIANGUOYUN_REMOTE_FOLDER).toBe('https://dav.jianguoyun.com/dav/GameSaveGo/');

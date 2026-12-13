@@ -11,7 +11,9 @@ export function selectCloudProvider(config, provider) {
     url: provider === 'jianguoyun' ? JIANGUOYUN_BASE_URL : '',
     username: '',
     password: '',
-    passwordConfigured: false
+    passwordConfigured: false,
+    headers: '',
+    headersConfigured: false
   };
 }
 
@@ -22,4 +24,11 @@ export function recommendJianguoyunForUnset(config) {
   return config.provider === 'local' && !config.url
     ? selectCloudProvider(config, 'jianguoyun')
     : config;
+}
+
+export function hasDestination(config) {
+  if (!config) return false;
+  if (config.provider === 'jianguoyun') return !!config.passwordConfigured;
+  if (['google_drive', 'onedrive', 'dropbox'].includes(config.provider)) return !!config.tokens?.userEmail;
+  return !!config.url?.trim();
 }

@@ -222,7 +222,7 @@
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.6);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -255,7 +255,7 @@
     padding: 12px;
   }
   .version.newer {
-    border-color: rgba(74, 222, 128, 0.45);
+    border-color: var(--success-border);
   }
   .v-head {
     display: flex;
@@ -272,7 +272,7 @@
     font-size: 0.66rem;
     font-weight: 700;
     color: var(--success);
-    background: rgba(74, 222, 128, 0.12);
+    background: var(--success-soft);
     padding: 2px 7px;
     border-radius: 999px;
     white-space: nowrap;

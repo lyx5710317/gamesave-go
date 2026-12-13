@@ -93,6 +93,8 @@
     setInterval(check, 6 * 3600 * 1000);
   });
 
+  let content;
+  $: if (content && $view) content.scrollTop = 0;
   const views = {
     home: Home,
     game: GameDetail,
@@ -178,8 +180,10 @@
       </div>
     {:else if ready}
       <Sidebar />
-      <main>
-        <svelte:component this={views[$view.name] ?? Home} params={$view.params} />
+      <main bind:this={content}>
+        {#key $view.name === 'game' ? $view.params.gameId : $view.name}
+          <svelte:component this={views[$view.name] ?? Home} params={$view.params} />
+        {/key}
       </main>
     {:else}
       <div class="boot-loading">
@@ -260,7 +264,7 @@
   .update-banner .link {
     border: none;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-weight: 600;
     font-size: 0.82rem;
     padding: 4px 12px;

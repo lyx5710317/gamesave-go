@@ -1,8 +1,19 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
+  <script>
+    // Apply the saved palette before styles, Svelte or the daemon can load.
+    try {
+      if (localStorage.getItem('opensave.theme') === 'light') {
+        document.documentElement.dataset.theme = 'light';
+      }
+    } catch {
+      // Keep the dark default if WebView storage is unavailable.
+    }
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/png" href="/src/assets/logo.png" />
   <title>GameSave Go</title>
 </head>
 <body>

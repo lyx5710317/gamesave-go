@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -53,6 +54,7 @@ func (s *Server) routes(r chi.Router) {
 	r.Post("/api/backup/export", s.handleBackupExport)
 	r.Post("/api/backup/restore", s.handleBackupRestore)
 
+	r.Get("/api/snapshots/prune-preview", s.handlePrunePreview)
 	r.Post("/api/snapshots/prune", s.handlePruneSnapshots)
 
 	r.Get("/api/presets/scan", s.handlePresetScan)
@@ -109,43 +111,61 @@ type cloudSyncPatch struct {
 }
 
 func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	current, err := s.Daemon.Store.GetSettings()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
 	// Read the raw body once: settings fields decode over the current
 	// values (the JS {...current, ...new} merge semantics); cloudSync is
 	// peeled off and applied to the cloud config separately.
 	var raw json.RawMessage
-	if err := readJSON(r, &raw); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	defer r.Body.Close()
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&raw); err != nil || len(raw) == 0 || raw[0] != '{' {
+		writeError(w, http.StatusBadRequest, "invalid settings request")
 		return
 	}
-	if err := json.Unmarshal(raw, &current); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	if _, err := dec.Token(); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "unexpected data after settings")
 		return
 	}
-
 	var withCloud struct {
 		CloudSync *cloudSyncPatch `json:"cloudSync"`
 	}
-	_ = json.Unmarshal(raw, &withCloud)
-	if patch := withCloud.CloudSync; patch != nil {
-		if err := s.applyCloudPatch(patch); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+	if err := json.Unmarshal(raw, &withCloud); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid cloud settings")
+		return
+	}
+	if patch := withCloud.CloudSync; patch != nil && patch.Headers != nil {
+		value := strings.TrimSpace(*patch.Headers)
+		if value == "" {
+			value = "{}"
+		}
+		var headers map[string]any
+		if json.Unmarshal([]byte(value), &headers) != nil || headers == nil {
+			writeError(w, http.StatusBadRequest, "invalid custom headers")
 			return
 		}
+		for name, header := range headers {
+			text, ok := header.(string)
+			if !ok || strings.TrimSpace(name) == "" || strings.ContainsAny(name+text, "\r\n") {
+				writeError(w, http.StatusBadRequest, "invalid custom header")
+				return
+			}
+		}
+		if len(headers) == 0 {
+			value = "{}"
+		}
+		patch.Headers = &value
 	}
-	prevSyncCode := ""
-	prevRelayURL := ""
-	prevStartOnBoot := false
-	prevHostRelay := false
-	prevRelayPort := 0
-	if prev, err := s.Daemon.Store.GetSettings(); err == nil {
-		prevSyncCode, prevRelayURL, prevStartOnBoot = prev.SyncCode, prev.RelayURL, prev.StartOnBoot
-		prevHostRelay, prevRelayPort = prev.HostRelay, prev.RelayPort
+
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	prev, err := s.Daemon.Store.GetSettings()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	current := prev
+	if err := json.Unmarshal(raw, &current); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid device settings")
+		return
 	}
 
 	// Refuse a cleartext relay before it is stored, not at the dial: saves
@@ -158,31 +178,43 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	// their device name, or anything else, until they noticed the relay was
 	// the real complaint. Grandfathering the stored value keeps the rule on
 	// new input, which is where it belongs.
-	if current.RelayURL != prevRelayURL {
+	if current.RelayURL != prev.RelayURL {
 		if err := store.ValidateRelayURL(current.RelayURL); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 
+	// Validate both parts before writing either one. In particular a rejected
+	// relay edit must not silently change the upload destination.
+	if patch := withCloud.CloudSync; patch != nil {
+		if err := s.applyCloudPatch(patch); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	if err := s.Daemon.Store.UpdateSettings(current); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	updated, _ := s.Daemon.Store.GetSettings()
+	updated, err := s.Daemon.Store.GetSettings()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	// Relay/room changes take effect immediately.
-	if updated.SyncCode != prevSyncCode || updated.RelayURL != prevRelayURL {
+	if updated.SyncCode != prev.SyncCode || updated.RelayURL != prev.RelayURL {
 		s.Daemon.P2P.Wan.Connect()
 	}
 	// Start-on-boot toggling registers/unregisters with the OS.
-	if updated.StartOnBoot != prevStartOnBoot {
+	if updated.StartOnBoot != prev.StartOnBoot {
 		if err := sysintegration.SetAutostart(updated.StartOnBoot); err != nil {
 			s.Daemon.Log.Log("warn", "start-on-boot change failed: "+err.Error())
 		}
 	}
 	// Host-relay toggle / port change starts or stops the in-process relay.
-	if updated.HostRelay != prevHostRelay || updated.RelayPort != prevRelayPort {
+	if updated.HostRelay != prev.HostRelay || updated.RelayPort != prev.RelayPort {
 		s.Daemon.P2P.ApplyRelayHosting(updated.HostRelay, updated.RelayPort)
 	}
 
@@ -211,9 +243,15 @@ func (s *Server) applyCloudPatch(patch *cloudSyncPatch) error {
 		cfg.Provider = *patch.Provider
 	}
 	if patch.URL != nil {
-		if cfg.Provider == "webdav" && *patch.URL != cfg.URL {
-			cfg.Password = ""
-			cfg.PasswordConfigured = false
+		if *patch.URL != cfg.URL {
+			// Custom headers can carry authorization for an exact destination.
+			// Only newly supplied headers may follow an address change.
+			cfg.HeadersJSON = "{}"
+			cfg.HeadersConfigured = false
+			if cfg.Provider == "webdav" {
+				cfg.Password = ""
+				cfg.PasswordConfigured = false
+			}
 		}
 		cfg.URL = *patch.URL
 	}
@@ -270,15 +308,59 @@ func (s *Server) handleListGames(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.gamesPayload())
 }
 
+// readBatchAction checks the entire command before any deletion. In particular,
+// an invalid preview must never be mistaken for the CLI's omitted preview.
+func readBatchAction(r *http.Request, fields map[string]any) bool {
+	defer r.Body.Close()
+	dec := json.NewDecoder(r.Body)
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return false
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || fields[name] == nil {
+			return false
+		}
+		var raw json.RawMessage
+		if dec.Decode(&raw) != nil || string(raw) == "null" || json.Unmarshal(raw, fields[name]) != nil {
+			return false
+		}
+		delete(fields, name) // reject duplicate keys
+	}
+	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
+		return false
+	}
+	_, err := dec.Token()
+	return err == io.EOF
+}
+
 // handlePruneSnapshots cleans up old snapshots across all games and every
 // branch. With applyDefaultToAll, it first sets every game's retention
 // limit to the global default (so the cleanup uses the new limit). Returns
 // how many snapshots were removed and the disk space freed.
 func (s *Server) handlePruneSnapshots(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ApplyDefaultToAll bool `json:"applyDefaultToAll"`
+		ApplyDefaultToAll bool    `json:"applyDefaultToAll"`
+		Preview           *string `json:"preview"`
 	}
-	_ = readJSON(r, &body)
+	if !readBatchAction(r, map[string]any{"applyDefaultToAll": &body.ApplyDefaultToAll, "preview": &body.Preview}) {
+		writeError(w, http.StatusBadRequest, "invalid cleanup request")
+		return
+	}
+	// CLI callers can still explicitly request immediate pruning. The desktop
+	// supplies the fingerprint of the proposed deletions it showed the user.
+	if body.Preview != nil {
+		plan, err := s.prunePreview(body.ApplyDefaultToAll)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot review retention")
+			return
+		}
+		if plan.Preview != *body.Preview {
+			writeError(w, http.StatusConflict, "cleanup plan changed")
+			return
+		}
+	}
 
 	if body.ApplyDefaultToAll {
 		settings, err := s.Daemon.Store.GetSettings()
@@ -297,7 +379,10 @@ func (s *Server) handlePruneSnapshots(w http.ResponseWriter, r *http.Request) {
 			if g.MaxSnapshots != limit || g.MaxManualSnapshots != manualLimit {
 				g.MaxSnapshots = limit
 				g.MaxManualSnapshots = manualLimit
-				_ = s.Daemon.Store.UpdateGame(g)
+				if err := s.Daemon.Store.UpdateGame(g); err != nil {
+					writeError(w, http.StatusInternalServerError, "cannot update retention")
+					return
+				}
 			}
 		}
 	}
@@ -460,7 +545,16 @@ func (s *Server) handleBulkUntrack(w http.ResponseWriter, r *http.Request) {
 		IDs []string `json:"ids"`
 		All bool     `json:"all"`
 	}
-	_ = readJSON(r, &body) // empty body untracks nothing
+	if !readBatchAction(r, map[string]any{"ids": &body.IDs, "all": &body.All}) || (body.All && body.IDs != nil) {
+		writeError(w, http.StatusBadRequest, "invalid untrack request")
+		return
+	}
+	for _, id := range body.IDs {
+		if strings.TrimSpace(id) == "" {
+			writeError(w, http.StatusBadRequest, "empty game ID")
+			return
+		}
+	}
 
 	ids := body.IDs
 	if body.All {

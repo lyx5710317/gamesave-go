@@ -26,6 +26,43 @@ export const PRIMARY_NAV = [
 export const SETTINGS_OWNED_VIEWS = new Set(['settings', 'devices', 'changelog']);
 
 export function primaryNavIsActive(currentView, itemId) {
+  if (currentView === 'game') return itemId === 'home';
+  if (currentView === 'internet') return itemId === 'settings';
   if (itemId === 'settings') return SETTINGS_OWNED_VIEWS.has(currentView);
   return currentView === itemId;
+}
+
+export function snapshotsOf(game) {
+  return Object.values(game.branches ?? {}).flatMap(branch =>
+    (branch.snapshots ?? []).map(s => ({ ...s, branch: branch.name })));
+}
+
+export function libraryGames(games, query, order) {
+  const search = query.trim().toLowerCase();
+  const rows = games.filter(g => g.name.toLowerCase().includes(search)).map(g => {
+    const snapshots = snapshotsOf(g);
+    const latest = snapshots.reduce((date, s) => Math.max(date, Date.parse(s.timestamp) || 0), 0);
+    return { ...g, latest, count: snapshots.length };
+  });
+  if (order === 'latest') rows.sort((a, b) => b.latest - a.latest);
+  return rows;
+}
+
+export function snapshotDay(timestamp, now = new Date()) {
+  const date = new Date(timestamp);
+  if (date.toDateString() === now.toDateString()) return 'today';
+  const previous = new Date(now);
+  previous.setDate(previous.getDate() - 1);
+  return date.toDateString() === previous.toDateString() ? 'yesterday' : 'earlier';
+}
+
+// The daemon merges partial settings. Saving a device name should never
+// resubmit unrelated provider fields or redacted credential placeholders.
+export function settingsChanges(before, after) {
+  const changed = {};
+  for (const [key, value] of Object.entries(after)) {
+    if (JSON.stringify(value) === JSON.stringify(before[key])) continue;
+    changed[key] = key === 'cloudSync' ? settingsChanges(before[key] ?? {}, value) : value;
+  }
+  return changed;
 }

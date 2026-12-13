@@ -1,5 +1,6 @@
 // Central app state, fed by the daemon's init dump + live WS updates.
 import { writable, derived, get } from 'svelte/store';
+import { libraryGames } from './navigation.js';
 import { t } from './i18n.js';
 
 export const view = writable({ name: 'home', params: {} });
@@ -34,7 +35,8 @@ setInterval(() => {
       if (entry.state === 'running' && age > SYNC_STALE_MS) {
         delete copy[gameId];
         changed = true;
-        toast(`Sync of ${get(games)[gameId]?.name ?? 'a game'} stalled — it will retry automatically`, 'error');
+        recordSync(gameId, { status: 'failed' });
+        toast(get(t)('sync.stalled', {name: get(games)[gameId]?.name ?? get(t)('activity.unknown')}), 'error');
       } else if ((entry.state === 'error' || entry.state === 'done') && age > SYNC_ERROR_LINGER_MS) {
         delete copy[gameId];
         changed = true;
@@ -56,10 +58,42 @@ export const gameList = derived(games, ($games) =>
   Object.values($games).sort((a, b) => a.name.localeCompare(b.name))
 );
 
+export const search = writable('');
+export const sortOrder = writable('name');
+export const library = derived([gameList, search, sortOrder], ([list, query, order]) => libraryGames(list, query, order));
+
+export const deviceHistory = writable([]);
+export const batchBusy = writable(false);
+export function recordSync(gameId, result) {
+  const row = { gameId, ...result, at: Date.now() };
+  deviceHistory.update(items => [row, ...items.slice(0, 99)]);
+}
+
 export const conflictCount = derived(conflicts, ($c) => Object.keys($c).length);
 
-export function navigate(name, params = {}) {
+let leaveGuard;
+export function guardNavigation(check) {
+  leaveGuard = check;
+  return () => { if (leaveGuard === check) leaveGuard = null; };
+}
+
+export async function navigate(name, params = {}) {
+  const current = get(view);
+  if (get(confirmRequest)) return;
+  if (current.name === name && name !== 'home' && name !== 'game') return;
+  if (leaveGuard && !(await leaveGuard())) return;
+  if (get(view) !== current) return;
   view.set({ name, params });
+}
+
+export async function reviewChanges(save) {
+  const tr = get(t);
+  const choice = await askConfirm(tr('edit.unsaved'), {
+    title: tr('edit.title'), cancelText: tr('edit.stay'),
+    secondaryText: tr('edit.discard'), confirmText: tr('edit.saveLeave')
+  });
+  if (choice === 'secondary') return true;
+  return choice === true && await save();
 }
 
 // In-app confirmation dialog (replaces window.confirm, which renders as
@@ -68,7 +102,9 @@ export function navigate(name, params = {}) {
 export const confirmRequest = writable(null); // {title, message, confirmText, cancelText, danger, resolve}
 export function askConfirm(message, opts = {}) {
   return new Promise((resolve) => {
+    if (get(confirmRequest)) return resolve(false);
     confirmRequest.set({
+      secondaryText: opts.secondaryText,
       // Resolve omitted labels in the dialog's active language, including
       // language changes while it is open. Keep explicit caller labels.
       title: opts.title ?? null,
@@ -100,13 +136,23 @@ function friendlySyncError(raw) {
   if (!raw) return '';
   const m = String(raw).toLowerCase();
   if (m.includes('no space') || m.includes('not enough space') || m.includes('enospc') || m.includes('disk full'))
-    return 'not enough free storage to save the incoming files';
+    return get(t)('sync.storage');
   if (m.includes('permission') || m.includes('access is denied') || m.includes('eacces'))
-    return 'the save folder is read-only or locked by another program';
+    return get(t)('sync.permission');
   if (m.includes('timeout') || m.includes('connection') || m.includes('reset') || m.includes('eof') || m.includes('refused'))
-    return 'the connection to the other device dropped';
-  // Unknown error: show it, trimmed to something readable.
-  return String(raw).slice(0, 160);
+    return get(t)('sync.connection');
+  return '';
+}
+
+function reportResolution(data, name) {
+  const tr = get(t);
+  if (data.error) {
+    toast(tr('sync.resolveFailed', { name, reason: friendlySyncError(data.error) }), 'error');
+    return;
+  }
+  const key = data.resolution === 'merge-branch' ? 'sync.both' :
+    data.resolution === 'keep-remote' ? 'sync.remote' : 'sync.local';
+  toast(tr(key, { name, branch: data.branchName }), 'success');
 }
 
 /** Apply one WS message to the stores. */
@@ -129,26 +175,32 @@ export function applyMessage(msg) {
       logEntries.update((l) => [...l.slice(-199), data]);
       break;
     case 'sync-start':
+      recordSync(data.gameId, { status: 'running', peer: data.data?.peerName });
       syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'running', at: Date.now(), ...data.data } }));
       break;
     case 'sync-progress':
       syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'running', at: Date.now(), ...data.data } }));
       break;
-    case 'sync-complete':
-      syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'done', at: Date.now(), ...data.data } }));
+    case 'sync-complete': {
+      recordSync(data.gameId, { status: 'done', peer: data.data?.peerName });
+      const completed = { state: 'done', at: Date.now(), ...data.data };
+      syncActivity.update((s) => ({ ...s, [data.gameId]: completed }));
       setTimeout(
         () =>
           syncActivity.update((s) => {
+            if (s[data.gameId] !== completed) return s;
             const copy = { ...s };
-            if (copy[data.gameId]?.state === 'done') delete copy[data.gameId];
+            delete copy[data.gameId];
             return copy;
           }),
         4000
       );
       break;
+    }
     case 'sync-error': {
+      recordSync(data.gameId, { status: 'failed', peer: data.data?.peerName });
       syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'error', at: Date.now(), ...data.data } }));
-      const gameName = get(games)[data.gameId]?.name ?? 'a game';
+      const gameName = get(games)[data.gameId]?.name ?? get(t)('activity.unknown');
       const reason = friendlySyncError(data.data?.error);
       // Every failed sync is queued for automatic retry — reassure the user
       // they don't need to manually re-sync. The retry loop re-fails every
@@ -156,49 +208,18 @@ export function applyMessage(msg) {
       const now = Date.now();
       if (now - (lastSyncErrorToast[data.gameId] ?? 0) > 60_000) {
         lastSyncErrorToast[data.gameId] = now;
-        toast(`Sync failed for “${gameName}”${reason ? ' — ' + reason : ''}. GameSave Go will retry automatically.`, 'error');
+        toast(get(t)('sync.autoRetry', { name: gameName, reason }), 'error');
       }
       break;
     }
     case 'conflict-resolved': {
-      const gameName = get(games)[data.gameId]?.name ?? 'a game';
-      if (data.error) {
-        toast(
-          `Couldn't apply your choice for “${gameName}” — ${friendlySyncError(data.error)}. The conflict is still open.`,
-          'error'
-        );
-      } else {
-        toast(
-          data.resolution === 'merge-branch'
-            ? `Both versions kept for “${gameName}” — the other device's copy is on branch "${data.branchName}"`
-            : data.resolution === 'keep-remote'
-              ? `Now using the other device's version of “${gameName}” — yours is snapshotted if you change your mind`
-              : `Kept this device's version of “${gameName}”`,
-          'success'
-        );
-      }
+      reportResolution(data, get(games)[data.gameId]?.name ?? get(t)('activity.unknown'));
       conflictResolution.set(data ?? null);
       break;
     }
     case 'location-conflict-resolved': {
-      // Applying can take a while (it may pull the other copy), so the
-      // outcome arrives here rather than at the click. A failure has to be
-      // said out loud: the folder stays out of sync until it is answered, and
-      // a silent failure looks exactly like a silent success.
-      const name = get(games)[data.gameId]?.name ?? 'a game';
-      if (data.error) {
-        toast(
-          `Couldn't apply your choice for the “${data.root}” folder of “${name}” — ${friendlySyncError(data.error)}. It's still waiting.`,
-          'error'
-        );
-      } else {
-        toast(
-          data.resolution === 'keep-remote'
-            ? `Now using the other device's “${data.root}” folder for “${name}” — yours is snapshotted if you change your mind`
-            : `Kept this device's “${data.root}” folder for “${name}”`,
-          'success'
-        );
-      }
+      const game = get(games)[data.gameId]?.name ?? get(t)('activity.unknown');
+      reportResolution(data, game + ' · ' + data.root);
       break;
     }
     case 'cloud-auth':
@@ -222,25 +243,6 @@ export function applyMessage(msg) {
 
 const lastSyncErrorToast = {}; // gameId -> ms timestamp of last error toast
 
-// Safety sweep: if the other device died mid-sync, no sync-complete or
-// sync-error ever arrives and the "syncing…" spinner would stay forever.
-// Any running entry that hasn't reported progress in 3 minutes is dropped
-// (live transfers report at least every 500ms).
-setInterval(() => {
-  syncActivity.update((s) => {
-    const now = Date.now();
-    let changed = false;
-    const copy = { ...s };
-    for (const [gid, entry] of Object.entries(copy)) {
-      if (entry.state === 'running' && entry.at && now - entry.at > 180_000) {
-        delete copy[gid];
-        changed = true;
-      }
-    }
-    return changed ? copy : s;
-  });
-}, 30_000);
-
 let wasWanConnected = false;
 
 function applyPeersPayload(data, isInit = false) {
@@ -254,7 +256,7 @@ function applyPeersPayload(data, isInit = false) {
     // initial state dump at app launch (already-connected is not news).
     const connected = !!room?.connected;
     if (connected && !wasWanConnected && !isInit) {
-      toast(`Connected to relay room “${room.roomCode}”`, 'success');
+      toast(get(t)('sync.joined', { code: room.roomCode }), 'success');
     }
     wasWanConnected = connected;
   }

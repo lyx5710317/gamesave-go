@@ -1,5 +1,5 @@
 <script>
-  import { peers, discoveredPeers, wanRoom, toast, askConfirm } from '../lib/stores.js';
+  import { navigate, peers, discoveredPeers, wanRoom, toast, askConfirm } from '../lib/stores.js';
   import { api } from '../lib/api.js';
   import InternetSync from './InternetSync.svelte';
   import { locale, t } from '../lib/i18n.js';
@@ -43,6 +43,9 @@
 </script>
 
 <div class="head">
+  <button class="btn icon" title={$t('edit.back')} on:click={() => params.fromGame
+    ? navigate('game', { gameId: params.fromGame })
+    : params.fromSettings ? navigate('settings', { tab: 'sync' }) : navigate('home')}>←</button>
   <h2 class="page-title">{$t('devices.title')}</h2>
 </div>
 
@@ -117,7 +120,7 @@
 {/if}
 
 <style>
-  .head {
+  .head { display: flex; align-items: center; gap: 12px;
     margin-bottom: 20px;
   }
   .section {
@@ -142,7 +145,7 @@
     height: 7px;
     border-radius: 50%;
     background: var(--success);
-    box-shadow: 0 0 6px rgba(74, 222, 128, 0.7);
+    box-shadow: 0 0 6px var(--success-border);
   }
   .lan-intro {
     margin-bottom: 4px;
@@ -191,7 +194,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     color: var(--text);
-    outline: none;
     flex: 1;
   }
   .manual .port {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"net"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	opensave "github.com/opensave/opensave"
 	"github.com/opensave/opensave/internal/api"
 	"github.com/opensave/opensave/internal/changelog"
 	"github.com/opensave/opensave/internal/daemon"
@@ -24,7 +24,7 @@ import (
 
 // AppVersion is the GameSave Go desktop version shown in the UI. It is kept
 // separate from the inherited core/peer version in internal/version.
-var AppVersion = "1.3.0"
+var AppVersion = "1.3.1"
 
 // DesktopReleaseTag is empty in source-built/development binaries. Tagged
 // release builds stamp it with -ldflags to record release provenance.
@@ -83,14 +83,8 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 
-	// Detect "first run after an update" so the UI can greet with the
-	// changelog. A rebuild of the
-	// same version (build timestamp changed, version didn't) is not an
-	// update worth announcing.
+	// Only announce an upgrade of the desktop product.
 	a.updatedFrom = stampVersionFile(d.Paths.HomeDir)
-	if a.updatedFrom == AppVersion {
-		a.updatedFrom = ""
-	}
 	if a.updatedFrom != "" {
 		d.Log.Log("success", productName+" updated: "+a.updatedFrom+" → "+AppVersion)
 	}
@@ -177,16 +171,25 @@ func (a *App) AppInfo() map[string]string {
 	}
 }
 
-// Changelog returns the embedded CHANGELOG.md for the in-app "What's new"
-// view.
+// Keep desktop history separate from the upstream core's 2.x changelog.
+//
+//go:embed CHANGELOG.md
+var desktopNotes string
+
+//go:embed CHANGELOG.zh-CN.md
+var desktopNotesZH string
+
 func (a *App) Changelog() string {
-	return opensave.Changelog
+	if a.trayChinese.Load() {
+		return desktopNotesZH
+	}
+	return desktopNotes
 }
 
 // ChangelogReleases returns the changelog parsed into versions and sections,
 // so the UI can lay it out instead of showing raw markdown.
 func (a *App) ChangelogReleases() []changelog.Release {
-	return changelog.Parse(opensave.Changelog)
+	return changelog.Parse(a.Changelog())
 }
 
 // WhatsNew returns only the releases newer than the version this install was
@@ -197,7 +200,7 @@ func (a *App) WhatsNew() []changelog.Release {
 	if a.updatedFrom == "" {
 		return nil
 	}
-	return changelog.Since(changelog.Parse(opensave.Changelog), a.updatedFrom)
+	return changelog.Since(a.ChangelogReleases(), a.updatedFrom)
 }
 
 // UpdateGreeting reports the version this install was just updated FROM
@@ -225,6 +228,15 @@ func (a *App) SelectDirectory(title string) string {
 		return ""
 	}
 	return dir
+}
+
+// SelectSaveSource accepts arbitrary save files, including extensionless saves.
+func (a *App) SelectSaveSource(title string) string {
+	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: title})
+	if err != nil {
+		return ""
+	}
+	return file
 }
 
 // SelectFile opens the native file picker (executables for game launch).

@@ -1,12 +1,9 @@
 <script>
-  import { view, navigate, settings, gameList, conflictCount, pairingRequests, syncActivity } from '../lib/stores.js';
+  import { view, navigate, settings, gameList, library, search, conflictCount, pairingRequests, syncActivity } from '../lib/stores.js';
   import { t } from '../lib/i18n.js';
   import { PRIMARY_NAV, primaryNavIsActive } from '../lib/navigation.js';
 
-  let filter = '';
-
   $: deviceName = $settings?.deviceName ?? '…';
-  $: filteredGames = $gameList.filter((g) => g.name.toLowerCase().includes(filter.toLowerCase()));
   $: activeSyncs = Object.values($syncActivity).filter((s) => s.state === 'running').length;
 
   function badgeFor(id) {
@@ -48,10 +45,10 @@
     <button class="add" title={$t('sidebar.trackGame')} on:click={() => navigate('home', { add: true })}>+</button>
   </div>
 
-  <input class="filter" placeholder={$t('sidebar.filterLibrary')} bind:value={filter} />
+  <input class="filter" placeholder={$t('sidebar.filterLibrary')} type="search" bind:value={$search} aria-label={$t('sidebar.filterLibrary')} />
 
   <div class="library">
-    {#each filteredGames as game (game.id)}
+    {#each $library as game (game.id)}
       <button
         class="game"
         class:active={$view.name === 'game' && $view.params.gameId === game.id}
@@ -157,13 +154,14 @@
     color: var(--text);
   }
   nav button.active {
-    background: var(--bg-active);
-    color: var(--text);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
   }
   .nav-badge {
     margin-left: auto;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     border-radius: 999px;
     font-size: 0.7rem;
     font-weight: 700;
@@ -203,10 +201,9 @@
     border-radius: var(--radius);
     color: var(--text);
     font-size: 0.85rem;
-    outline: none;
   }
   .filter:focus {
-    border-color: var(--border-strong);
+    border-color: var(--accent);
   }
 
   .library {
@@ -234,8 +231,9 @@
     color: var(--text);
   }
   .game.active {
-    background: var(--bg-active);
-    color: var(--text);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
   }
   .thumb {
     position: relative;

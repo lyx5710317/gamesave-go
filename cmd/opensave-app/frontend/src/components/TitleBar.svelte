@@ -3,6 +3,9 @@
   import { PRODUCT_NAME } from '../lib/branding.js';
   import logoUrl from '../assets/logo.png';
   import { t } from '../lib/i18n.js';
+  import { theme } from '../lib/theme.js';
+
+  $: themeLabel = $t($theme === 'dark' ? 'titlebar.switchLight' : 'titlebar.switchDark');
 </script>
 
 <div class="titlebar" role="banner" style="--wails-draggable: drag" on:dblclick={() => native.toggleMaximise()}>
@@ -11,6 +14,23 @@
     <span class="title">{PRODUCT_NAME}</span>
   </div>
   <div class="controls" style="--wails-draggable: no-drag">
+    <button
+      type="button"
+      class="theme-switch"
+      aria-label={themeLabel}
+      title={themeLabel}
+      on:dblclick|stopPropagation
+      on:click={() => theme.set($theme === 'dark' ? 'light' : 'dark')}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        {#if $theme === 'dark'}
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+        {:else}
+          <path d="M20.8 14.3A9 9 0 0 1 9.7 3.2a9 9 0 1 0 11.1 11.1Z"/>
+        {/if}
+      </svg>
+    </button>
     <button on:click={() => native.minimise()} title={$t('titlebar.minimise')} aria-label={$t('titlebar.minimise')}>
       <svg width="10" height="10" viewBox="0 0 10 10"><line x1="1" y1="5.5" x2="9" y2="5.5" stroke="currentColor" stroke-width="1.2"/></svg>
     </button>
@@ -69,8 +89,15 @@
     background: var(--bg-hover);
     color: var(--text);
   }
+  .controls button.theme-switch:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .controls button:focus-visible {
+    outline-offset: -3px;
+  }
   .controls button.close:hover {
-    background: var(--danger);
-    color: #fff;
+    background: var(--danger-fill);
+    color: var(--on-danger);
   }
 </style>

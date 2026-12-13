@@ -267,9 +267,7 @@ func (a *App) applyUpdate(newExePath string) error {
 }
 
 // stampVersionFile records the running build's identity in the data dir
-// and returns the previously recorded version when it differs — i.e. this
-// is the first run after an update. Returns "" on the very first run or
-// when the build hasn't changed.
+// and returns the previous desktop version only on upgrade.
 func stampVersionFile(homeDir string) (updatedFrom string) {
 	path := filepath.Join(homeDir, "last-version")
 	stamp := AppVersion + "|" + strconv.FormatInt(version.BuildTimeMs(), 10)
@@ -287,6 +285,9 @@ func stampVersionFile(homeDir string) (updatedFrom string) {
 	}
 	if i := strings.IndexByte(prev, '|'); i >= 0 {
 		prev = prev[:i]
+	}
+	if compareVersions(AppVersion, prev) <= 0 {
+		return ""
 	}
 	return prev
 }

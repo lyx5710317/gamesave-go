@@ -47,7 +47,7 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -63,7 +63,7 @@
     background: var(--bg-raised);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 24px 70px var(--shadow);
     overflow: hidden;
   }
   .x {
@@ -86,7 +86,7 @@
   .hero {
     padding: 26px 28px 20px;
     border-bottom: 1px solid var(--border);
-    background: linear-gradient(180deg, rgba(138, 99, 244, 0.12), transparent);
+    background: linear-gradient(180deg, var(--accent-soft), transparent);
   }
   .badge {
     display: inline-block;
@@ -95,8 +95,8 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--accent);
-    background: rgba(138, 99, 244, 0.14);
-    border: 1px solid rgba(138, 99, 244, 0.3);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
     border-radius: 999px;
     padding: 3px 10px;
     margin-bottom: 10px;
@@ -135,10 +135,10 @@
   button.primary {
     border: none;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
   }
   button.primary:hover {
-    filter: brightness(1.08);
+    background: var(--accent-hover);
   }
   button.ghost {
     background: transparent;

@@ -17,6 +17,8 @@
   let refreshing = false;
   let disposed = false;
   let failedOnly = false;
+  $: lastSuccess = uploads.reduce((latest, record) =>
+    record.status === 'succeeded' ? Math.max(latest, Date.parse(record.finishedAt) || 0) : latest, 0);
   $: counts = summarizeUploadActivity(uploads);
   $: visibleUploads = filterUploadActivity(uploads, failedOnly);
 
@@ -58,6 +60,9 @@
     <div>
       <h3>{$t('cloud.activity.title')}</h3>
       <p class="quiet">{$t('cloud.activity.hint')}</p>
+      {#if lastSuccess && !loadFailed}
+        <p class="quiet">{$t('cloud.lastUpload', { time: formatTime(lastSuccess, $locale) })}</p>
+      {/if}
     </div>
     <button class="btn small" disabled={refreshing} on:click={refresh}>{$t('cloud.activity.refresh')}</button>
   </div>
@@ -85,7 +90,10 @@
             </div>
             {#if record.status === 'failed'}
               <p class="quiet next-step">{uploadNextStep(record, $t)}</p>
-              {#if onActivityPage}<button class="btn small" on:click={() => navigate('cloud')}>{$t('cloud.activity.openCloud')}</button>{/if}
+              {#if onActivityPage}<button class="btn small" on:click={() => navigate('cloud', {tab: 'setup'})}>{$t('cloud.activity.openCloud')}</button>{/if}
+              {#if $gameList.some(g => g.id === record.gameId)}
+                <button class="btn small" on:click={() => navigate('game', { gameId: record.gameId, tab: 'cloud', fromActivity: onActivityPage ? 'cloud' : null, fromCloud: !onActivityPage })}>{$t('activity.inspect')}</button>
+              {/if}
             {/if}
           </div>
         </li>
@@ -97,14 +105,14 @@
 </div>
 
 <style>
-  .activity-card { padding: 18px 20px; }
+  .activity-card { margin-bottom: 14px; padding: 18px 20px; }
   .activity-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .activity-head h3 { margin: 0 0 5px; }
   .activity-head p { margin: 0; }
   .summary { margin-top: 12px; flex-wrap: wrap; }
   .summary label { font-size: 0.85rem; }
   .quiet { color: var(--text-faint); font-size: 0.85rem; }
-  .error, .failed { color: var(--danger, #e5484d); }
+  .error, .failed { color: var(--danger); }
   .running { color: var(--accent); }
   .activity-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 300px; overflow: auto; }
   .activity-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.87rem; }
