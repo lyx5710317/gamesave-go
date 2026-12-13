@@ -181,19 +181,22 @@ export function applyMessage(msg) {
     case 'sync-progress':
       syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'running', at: Date.now(), ...data.data } }));
       break;
-    case 'sync-complete':
+    case 'sync-complete': {
       recordSync(data.gameId, { status: 'done', peer: data.data?.peerName });
-      syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'done', at: Date.now(), ...data.data } }));
+      const completed = { state: 'done', at: Date.now(), ...data.data };
+      syncActivity.update((s) => ({ ...s, [data.gameId]: completed }));
       setTimeout(
         () =>
           syncActivity.update((s) => {
+            if (s[data.gameId] !== completed) return s;
             const copy = { ...s };
-            if (copy[data.gameId]?.state === 'done') delete copy[data.gameId];
+            delete copy[data.gameId];
             return copy;
           }),
         4000
       );
       break;
+    }
     case 'sync-error': {
       recordSync(data.gameId, { status: 'failed', peer: data.data?.peerName });
       syncActivity.update((s) => ({ ...s, [data.gameId]: { state: 'error', at: Date.now(), ...data.data } }));

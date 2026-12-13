@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { applyMessage, deviceHistory, recordSync, toasts } from './stores.js';
+import { applyMessage, deviceHistory, recordSync, syncActivity, toasts } from './stores.js';
 import { syncResult, syncGames, peerRequiringSavePath } from './syncOutcome.js';
 
 describe('peerRequiringSavePath', () => {
@@ -38,6 +38,26 @@ it('counts queued requests, errors and mixed peer results independently', async 
   expect(syncResult({ results:{} }).status).toBe('offline');
   expect(syncResult({ results:{ p:{ status:'path_mapping_required' } } })).toEqual({status:'mapping', peer:'p'});
   expect(syncResult({ results:{ p:{ status:'unknown' } } }).status).toBe('failed');
+});
+
+it('keeps a new sync result visible for its full display time', () => {
+  vi.useFakeTimers();
+  try {
+    const data = { gameId: 'retry', data: {} };
+    applyMessage({ type: 'sync-complete', data });
+    vi.advanceTimersByTime(1000);
+    applyMessage({ type: 'sync-start', data });
+    vi.advanceTimersByTime(1000);
+    expect(get(syncActivity).retry?.state).toBe('running');
+    applyMessage({ type: 'sync-complete', data });
+    vi.advanceTimersByTime(2000);
+    expect(get(syncActivity).retry?.state).toBe('done');
+    vi.advanceTimersByTime(2000);
+    expect(get(syncActivity).retry).toBeUndefined();
+  } finally {
+    syncActivity.set({});
+    vi.useRealTimers();
+  }
 });
 
 it('keeps bounded device history and omits raw transport errors', () => {
