@@ -79,10 +79,10 @@ export function coverURL(appId, portrait = false) {
 
 /** Best cover for a tracked game: a user's custom URL wins; otherwise the
  *  proxied Steam art for its App ID. */
-export function gameCover(game) {
+export function gameCover(game, portrait = false) {
   const custom = game?.coverUrl;
   if (custom && !custom.includes('steamstatic.com')) return custom;
-  return coverURL(game?.appId);
+  return coverURL(game?.appId, portrait);
 }
 
 /** Open the live-update WebSocket; onMessage receives {type, data}. */

@@ -1,5 +1,11 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop game library views — 2026-12-13
+
+- [x] Compact the default Grid and add a 2:3 Covers view to the home library. Share filtering, ordering, selection and navigation. Persist only the layout on this device. Use custom art, cached Steam artwork or a title placeholder. Show details on hover and keyboard focus.
+- [x] PASS `go test ./...` (Go 1.27.3, cached E2E), `npm test` (163), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). The extracted installer payload matched the portable binary.
+- [x] PASS isolated browser checks for both languages and themes, missing or wide art, keyboard navigation, multi-select, reload, unavailable storage and lazy loading with 240 games. At 960, 1280, 1440 and 1920 px the Grid fit 3, 4, 5 and 7 columns. Covers fit 5, 7, 8 and 12. SKIPPED live Steam downloads in favor of repeatable image fixtures and native installation to preserve 1.2.0. Verified the existing executable, uninstaller and two shortcuts retained their hashes.
+
 ## Desktop workflows — 2026-12-13
 
 - [x] Isolate game detail state, keep failed saves editable, guard unsaved settings, use native keyboard confirmation and stop on failed untracking. Preview cleanup with saved per-game budgets, explicit override, conflict branch counts and a changed-plan check.

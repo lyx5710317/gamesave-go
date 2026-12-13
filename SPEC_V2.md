@@ -155,6 +155,8 @@ SQLite remains the backend store, with versioned migrations required for every s
 
 The desktop title bar and Settings → Appearance share a device-local theme preference (`opensave.theme`). Dark is the default. Apply light or dark immediately, independently of unsaved settings, and restore it before mounting the UI. When storage is unavailable, keep the selection for this session.
 
+The home library defaults to a compact Grid. Covers shows 2:3 artwork with a game title as the fallback. Hover or keyboard focus reveals the name, snapshot count and latest local backup. Switching layouts preserves search, order and selection. Remember the layout on this device under `opensave.libraryView`, or in memory for the session when storage is unavailable.
+
 Keep My games, Cloud Backup, Activity and Settings as the primary destinations. Search and ordering apply to the sidebar and home library together. Game-specific drafts and asynchronous results belong to their originating game. Show local backups, cloud uploads and paired-device sync outcomes separately. A queued device request remains pending. A failed cloud read must offer a retry without claiming the destination is empty.
 
 Dangerous confirmations start on the safe action and Enter activates only the focused button. Stop after failed untracking. On desktop, preview retention cleanup against saved limits, count inactive conflict branches, and recheck the preview before applying it. Replacing per-game limits requires an explicit opt-in. Cleanup never submits a settings draft. The CLI retains its existing immediate prune command.

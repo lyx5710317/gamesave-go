@@ -1,7 +1,27 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, native } from './api.js';
+import { api, gameCover, native } from './api.js';
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('library artwork', () => {
+  it('uses the cached header by default and requests a poster in Covers', () => {
+    const game = { appId: '42', coverUrl: 'https://cdn.cloudflare.steamstatic.com/steam/apps/42/header.jpg' };
+    expect(gameCover(game)).toBe('/api/cover?appId=42');
+    expect(gameCover(game, true)).toBe('/api/cover?appId=42&portrait=1');
+  });
+
+  it('prefers custom art in both layouts, including games without an App ID', () => {
+    const custom = 'https://example.test/art.jpg';
+    expect(gameCover({ appId: '42', coverUrl: custom })).toBe(custom);
+    expect(gameCover({ appId: '42', coverUrl: custom }, true)).toBe(custom);
+    expect(gameCover({ coverUrl: custom }, true)).toBe(custom);
+  });
+
+  it('leaves missing artwork to the title placeholder', () => {
+    expect(gameCover({})).toBe('');
+    expect(gameCover({}, true)).toBe('');
+  });
+});
 
 describe('daemon HTTP responses', () => {
   it('uses the unrestricted save picker separately from the program picker', async () => {

@@ -5,6 +5,7 @@
   import Actions from '../components/Actions.svelte';
   import { syncGames } from '../lib/syncOutcome.js';
   import { library, search, sortOrder, recordSync, batchBusy } from '../lib/stores.js';
+  import { libraryView } from '../lib/libraryView.js';
   import { locale, t } from '../lib/i18n.js';
   // The scan screen's decisions live in a plain module so they can be tested
   // without opening the app — see scan.test.js, where each case is a mistake
@@ -354,6 +355,19 @@
     }
   }
 
+  $: covers = $libraryView === 'covers';
+  $: backupTime = new Intl.DateTimeFormat($locale, {
+    dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23'
+  });
+
+  // A custom image may be unavailable. Try the daemon's cached artwork
+  // once, then leave the game's title in place.
+  function coverFailed(image, appId) {
+    const fallback = coverURL(appId, covers);
+    if (fallback && image.getAttribute('src') !== fallback) image.src = fallback;
+    else image.hidden = true;
+  }
+
   // ── Library multi-select ─────────────────────────────────────────
   // Lets the user act on several games at once (e.g. clear a batch of
   // wrongly-tracked entries) without navigating in and out of each one.
@@ -672,6 +686,24 @@
 {:else}
   <div class="section-row">
     <h3 class="section">{$t('home.library.title')}</h3>
+    <div class="view-switch" role="group" aria-label={$t('library.view')}>
+      <button type="button" aria-pressed={!covers} on:click={() => ($libraryView = 'grid')}>
+        <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="2" y="2" width="5.5" height="5.5" rx="1" />
+          <rect x="10.5" y="2" width="5.5" height="5.5" rx="1" />
+          <rect x="2" y="10.5" width="5.5" height="5.5" rx="1" />
+          <rect x="10.5" y="10.5" width="5.5" height="5.5" rx="1" />
+        </svg>
+        {$t('library.grid')}
+      </button>
+      <button type="button" aria-pressed={covers} on:click={() => ($libraryView = 'covers')}>
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <rect x="2" y="3" width="9" height="14" rx="1.4" />
+          <path d="M14.5 4v12M18 5v10" />
+        </svg>
+        {$t('library.covers')}
+      </button>
+    </div>
     {#if selectMode}
       <div class="select-bar">
         <span class="select-count">{$t('home.library.selected', { count: libSelectedCount })}</span>
@@ -693,46 +725,58 @@
       </div>
     {/if}
   </div>
-  <div class="grid">
-    {#each $library as game (game.id)}
+  <div class="grid" class:covers>
+    {#each $library as game, index (game.id)}
+      {@const art = gameCover(game, covers)}
       <button
         class="card game-card"
-        class:selecting={selectMode}
         class:selected={selectMode && libSelected.has(game.id)}
+        aria-pressed={selectMode ? libSelected.has(game.id) : undefined}
+        aria-label={game.name}
+        aria-describedby={`game-info-${index}`}
         on:click={() => (selectMode ? toggleLibSelect(game.id) : navigate('game', { gameId: game.id }))}
       >
         {#if selectMode}
-          <div class="gc-check" class:on={libSelected.has(game.id)}>{libSelected.has(game.id) ? '✓' : ''}</div>
+          <span class="gc-check" class:on={libSelected.has(game.id)} aria-hidden="true">{libSelected.has(game.id) ? '✓' : ''}</span>
         {/if}
-        <div class="gc-cover">
-          {#if gameCover(game)}
-            <img
-              src={gameCover(game)}
-              alt=""
-              loading="lazy"
-              on:load={(e) => (e.currentTarget.style.display = '')}
-              on:error={(e) => (e.currentTarget.style.display = 'none')}
-            />
-          {/if}
+        <div class="gc-cover" aria-hidden="true">
           <div class="gc-cover-fallback"><span>{game.name}</span></div>
+          {#if art}
+            {#key `${$libraryView}:${art}`}
+              <img
+                src={art}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                on:load={({ currentTarget: img }) => img.classList.toggle('wide', img.naturalWidth > img.naturalHeight)}
+                on:error={(e) => coverFailed(e.currentTarget, game.appId)}
+              />
+            {/key}
+          {/if}
         </div>
         <div class="gc-body">
-          <div class="gc-name">{game.name}</div>
-          <div class="gc-meta">
-            {$t('home.card.branch')} <strong>{game.activeBranch}</strong>
-            · {$t('home.card.snapshots', { count: game.count })}
-          </div>
-          <div class="gc-path">
-            {#if game.latest}
-              <span class="saved"></span>
-              {$t('library.latest', { time: new Date(game.latest).toLocaleString($locale, { dateStyle: 'short', timeStyle: 'short' }) })}
-            {:else}
-              {$t('library.noSnapshot')}
+          <div class="gc-name" title={covers ? undefined : game.name}>{game.name}</div>
+          <div id={`game-info-${index}`}>
+            <div class="gc-meta">
+              {#if !covers}
+                <span class="gc-branch" title={game.activeBranch}>{$t('home.card.branch')} <strong>{game.activeBranch}</strong></span>
+                <span aria-hidden="true">·</span>
+              {/if}
+              <span>{$t('home.card.snapshots', { count: game.count })}</span>
+            </div>
+            <div class="gc-date">
+              {#if game.latest}
+                {#if !covers}<span class="saved"></span>{/if}
+                {$t('library.localBackup')}{#if !covers} · {/if}
+                <span class="gc-time">{backupTime.format(game.latest)}</span>
+              {:else}
+                {$t('library.noSnapshot')}
+              {/if}
+            </div>
+            {#if $syncActivity[game.id]?.state === 'running'}
+              <div class="gc-sync">{$t('home.card.syncing', { percentage: $syncActivity[game.id].percentage ?? 0 })}</div>
             {/if}
           </div>
-          {#if $syncActivity[game.id]?.state === 'running'}
-            <div class="gc-sync">{$t('home.card.syncing', { percentage: $syncActivity[game.id].percentage ?? 0 })}</div>
-          {/if}
         </div>
       </button>
     {:else}
@@ -748,7 +792,16 @@
   .saved { display: inline-block; background: var(--success); width: 6px; height: 6px; border-radius: 50%; margin-right: 3px; }
   button.stat { color: var(--text); cursor: pointer; }
   button.stat:hover { border-color: var(--accent-border); background: var(--accent-soft); }
-  .select-bar select { color: var(--text-dim); background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 8px; width: auto; font-size: 0.82rem; padding: 5px 10px; }
+  .select-bar select {
+    color: var(--text-dim);
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    width: auto;
+    font-size: 0.85rem;
+    padding: 5px 10px;
+  }
+  .select-bar select, .select-bar .btn { min-height: 31px; }
   .head {
     display: flex;
     align-items: center;
@@ -1219,7 +1272,7 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 12px;
-    margin-bottom: 26px;
+    margin-bottom: 20px;
   }
   .stat {
     text-align: center;
@@ -1275,30 +1328,51 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+    gap: 10px 12px;
+  }
+  .grid.covers {
+    grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+    gap: 10px;
+  }
+  .grid .empty {
+    grid-column: 1 / -1;
+  }
+  .grid .empty p {
+    margin-bottom: 12px;
   }
   .game-card {
     position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: 11px;
     text-align: left;
     cursor: pointer;
     color: var(--text);
-    transition: border-color 0.12s, transform 0.12s;
+    transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
     padding: 0;
     overflow: hidden;
   }
-  .game-card:hover {
-    border-color: var(--border-strong);
-    transform: translateY(-1px);
+  .covers .game-card {
+    aspect-ratio: 2 / 3;
+    width: 100%;
+    border-radius: 8px;
+    box-shadow: 0 3px 7px var(--shadow);
   }
-  .game-card.selected {
+  .game-card:hover, .game-card:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 4px 12px var(--shadow);
+    transform: translateY(-2px);
+  }
+  .game-card.selected, .covers .game-card.selected {
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
   }
   .gc-check {
     position: absolute;
     top: 8px;
-    left: 8px;
+    right: 8px;
     z-index: 3;
     width: 24px;
     height: 24px;
@@ -1321,13 +1395,45 @@
   .section-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
+    gap: 8px;
+    margin-bottom: 10px;
     flex-wrap: wrap;
   }
   .section-row .section {
+    margin-right: auto;
     margin-bottom: 0;
+  }
+  .view-switch {
+    display: inline-flex;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .view-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+    min-height: 25px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .view-switch button:hover {
+    background: var(--bg-hover);
+  }
+  .view-switch button[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .view-switch button:focus-visible {
+    outline-offset: 0;
   }
   .select-bar {
     display: flex;
@@ -1341,9 +1447,16 @@
   }
   .gc-cover {
     position: relative;
+    width: 100%;
     aspect-ratio: 460 / 175;
     background: var(--bg);
     border-bottom: 1px solid var(--border);
+  }
+  .covers .gc-cover {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    border: 0;
   }
   .gc-cover img {
     position: absolute;
@@ -1351,7 +1464,12 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    background: var(--cover-gradient);
     z-index: 1;
+  }
+  /* The daemon can return a horizontal header for games without a poster. */
+  .covers .gc-cover img:global(.wide) {
+    object-fit: contain;
   }
   .gc-cover-fallback {
     position: absolute;
@@ -1364,37 +1482,95 @@
   }
   .gc-cover-fallback span {
     font-weight: 700;
-    font-size: 1.05rem;
+    font-size: 0.96rem;
     color: var(--text-dim);
     text-align: center;
+    overflow-wrap: anywhere;
     overflow: hidden;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
   }
+  .covers .gc-cover-fallback {
+    background:
+      radial-gradient(ellipse 95% 58% at 95% 105%, var(--accent-border) 0 44%, transparent 45%),
+      radial-gradient(ellipse 120% 72% at 22% 108%, var(--accent-soft) 0 51%, transparent 52%),
+      var(--cover-gradient);
+    box-shadow: inset 4px 0 var(--accent-border);
+  }
+  .covers .gc-cover-fallback span {
+    color: var(--text);
+    font-size: 1.05rem;
+    line-height: 1.45;
+    -webkit-line-clamp: 4;
+  }
   .gc-body {
-    padding: 14px 16px;
+    width: 100%;
+    padding: 8px 11px;
+    line-height: 1.25;
+  }
+  .gc-name, .gc-branch, .gc-date {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .gc-name {
     font-weight: 600;
-    margin-bottom: 6px;
+    font-size: 0.95rem;
+    margin-bottom: 3px;
   }
   .gc-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
     font-size: 0.8rem;
     color: var(--text-dim);
-    margin-bottom: 6px;
+    margin-bottom: 3px;
   }
-  .gc-path {
-    font-size: 0.73rem;
+  .gc-date {
+    font-size: 0.77rem;
     color: var(--text-faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .gc-sync {
-    margin-top: 8px;
+    margin-top: 4px;
     font-size: 0.78rem;
     color: var(--accent);
     font-weight: 600;
+  }
+  .covers .gc-body {
+    position: absolute;
+    bottom: 0;
+    z-index: 2;
+    padding: 30px 10px 10px;
+    background: linear-gradient(transparent, rgba(6, 12, 22, 0.88) 30%, #060c16);
+    color: var(--cover-label-text);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .covers .gc-time {
+    display: block;
+  }
+  .covers .gc-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .covers .gc-meta, .covers .gc-date, .covers .gc-sync {
+    color: var(--cover-label-text);
+    line-height: 1.35;
+  }
+  .covers .game-card:is(:hover, :focus-visible) .gc-body {
+    opacity: 1;
+  }
+  .covers .game-card:is(:hover, :focus-visible) .gc-cover-fallback span {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .game-card, .covers .gc-body { transition: none; }
+    .game-card:hover, .game-card:focus-visible { transform: none; }
   }
 </style>
