@@ -53,6 +53,7 @@ func (s *Server) routes(r chi.Router) {
 	r.Post("/api/backup/export", s.handleBackupExport)
 	r.Post("/api/backup/restore", s.handleBackupRestore)
 
+	r.Get("/api/snapshots/prune-preview", s.handlePrunePreview)
 	r.Post("/api/snapshots/prune", s.handlePruneSnapshots)
 
 	r.Get("/api/presets/scan", s.handlePresetScan)
@@ -276,9 +277,26 @@ func (s *Server) handleListGames(w http.ResponseWriter, r *http.Request) {
 // how many snapshots were removed and the disk space freed.
 func (s *Server) handlePruneSnapshots(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ApplyDefaultToAll bool `json:"applyDefaultToAll"`
+		ApplyDefaultToAll bool    `json:"applyDefaultToAll"`
+		Preview           *string `json:"preview"`
 	}
-	_ = readJSON(r, &body)
+	if err := readJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid cleanup request")
+		return
+	}
+	// CLI callers can still explicitly request immediate pruning. The desktop
+	// supplies the fingerprint of the proposed deletions it showed the user.
+	if body.Preview != nil {
+		plan, err := s.prunePreview(body.ApplyDefaultToAll)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot review retention")
+			return
+		}
+		if plan.Preview != *body.Preview {
+			writeError(w, http.StatusConflict, "cleanup plan changed")
+			return
+		}
+	}
 
 	if body.ApplyDefaultToAll {
 		settings, err := s.Daemon.Store.GetSettings()
@@ -297,7 +315,10 @@ func (s *Server) handlePruneSnapshots(w http.ResponseWriter, r *http.Request) {
 			if g.MaxSnapshots != limit || g.MaxManualSnapshots != manualLimit {
 				g.MaxSnapshots = limit
 				g.MaxManualSnapshots = manualLimit
-				_ = s.Daemon.Store.UpdateGame(g)
+				if err := s.Daemon.Store.UpdateGame(g); err != nil {
+					writeError(w, http.StatusInternalServerError, "cannot update retention")
+					return
+				}
 			}
 		}
 	}
