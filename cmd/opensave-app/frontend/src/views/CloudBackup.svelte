@@ -19,6 +19,7 @@
   let config = null;
   let savedConfig = null;
   $: dirty = !!config && JSON.stringify(config) !== JSON.stringify(savedConfig);
+  $: addressChanged = config?.provider === savedConfig?.provider && config?.url !== savedConfig?.url;
   onMount(() => guardNavigation(() => !busy && !uploading && (!dirty || reviewChanges(save))));
   let cloudConfigLoadError = '';
   let localPreview = null;
@@ -187,6 +188,8 @@
       config = recommendJianguoyunForUnset(loaded.cloudSync ?? {
         enabled: false, provider: 'local', url: '', username: '', password: '', headers: '{}', folderId: ''
       });
+      // The API masks stored headers as "{}". Keep the secret input empty.
+      config = { ...config, headers: '' };
       savedConfig = structuredClone(config);
       if (!tab) tab = hasDestination(config) ? 'overview' : 'setup';
       // OAuth tokens survive a provider switch (so switching back reconnects
@@ -744,7 +747,7 @@
     {:else if config.provider === 'webdav'}
       <div class="field">
         <label for="cb-url">{$t('cloud.fields.webdavUrl')}</label>
-        <input id="cb-url" bind:value={config.url} placeholder="https://nas.local/dav/gamesavego/" />
+        <input id="cb-url" bind:value={config.url} on:input={() => config.password = ''} placeholder="https://nas.local/dav/gamesavego/" />
       </div>
       <div class="two">
         <div class="field">
@@ -753,7 +756,7 @@
         </div>
         <div class="field">
           <label for="cb-pass">{$t('cloud.fields.password')}</label>
-          <input id="cb-pass" type="password" autocomplete="new-password" bind:value={config.password} placeholder={config.passwordConfigured ? $t('cloud.fields.secretConfigured') : ''} />
+          <input id="cb-pass" type="password" autocomplete="new-password" bind:value={config.password} placeholder={config.passwordConfigured && !addressChanged ? $t('cloud.fields.secretConfigured') : ''} />
         </div>
       </div>
     {:else if config.provider === 'baidu'}
@@ -761,12 +764,14 @@
     {:else if config.provider === 'webhook'}
       <div class="field">
         <label for="cb-hook">{$t('cloud.fields.webhookUrl')}</label>
-        <input id="cb-hook" bind:value={config.url} />
+        <input id="cb-hook" bind:value={config.url} on:input={() => config.headers = ''} />
       </div>
       <div class="field">
         <label for="cb-headers">{$t('cloud.fields.headers')}</label>
-        <input id="cb-headers" bind:value={config.headers} placeholder={config.headersConfigured ? $t('cloud.fields.secretConfigured') : '{"Authorization": "Bearer …"}'} />
-        {#if config.headersConfigured}
+        <input id="cb-headers" type="password" autocomplete="new-password" bind:value={config.headers} placeholder={config.headersConfigured && !addressChanged ? $t('cloud.fields.secretConfigured') : '{"Authorization": "Bearer …"}'} />
+        {#if config.headersConfigured && addressChanged}
+          <p class="quiet">{$t('cloud.fields.headersChanged')}</p>
+        {:else if config.headersConfigured}
           <button class="btn small danger" disabled={busy} on:click={clearCustomHeaders}>{$t('cloud.fields.removeHeaders')}</button>
         {/if}
       </div>

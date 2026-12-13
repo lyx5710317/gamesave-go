@@ -11,7 +11,9 @@ export function selectCloudProvider(config, provider) {
     url: provider === 'jianguoyun' ? JIANGUOYUN_BASE_URL : '',
     username: '',
     password: '',
-    passwordConfigured: false
+    passwordConfigured: false,
+    headers: '',
+    headersConfigured: false
   };
 }
 

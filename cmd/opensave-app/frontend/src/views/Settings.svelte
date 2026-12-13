@@ -4,6 +4,7 @@
   import { api, native } from '../lib/api.js';
   import { locale, t } from '../lib/i18n.js';
   import { settingsChanges } from '../lib/navigation.js';
+  import { confirmUntrack } from '../lib/untrack.js';
   import { theme } from '../lib/theme.js';
 
   export let params = {};
@@ -150,19 +151,9 @@
   // disk are kept.
   let resetting = false;
   async function resetTracking() {
-    const n = $gameList.length;
-    if (n === 0) return;
-    const ok = await askConfirm(
-      $t('settings.reset.confirmMessage', { count: n }),
-      { title: $t('settings.reset.confirmTitle'), confirmText: $t('settings.reset.confirmAction', { count: n }), danger: true }
-    );
-    if (!ok) return;
     resetting = true;
     try {
-      const res = await api.post('/api/games/untrack-bulk', { all: true });
-      toast($t('settings.reset.success', { count: res.untracked }), 'success');
-    } catch (e) {
-      toast($t('settings.error.reset'), 'error');
+      await confirmUntrack($gameList.map(game => game.id), true);
     } finally {
       resetting = false;
     }

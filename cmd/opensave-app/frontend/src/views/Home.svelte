@@ -6,6 +6,7 @@
   import { syncGames } from '../lib/syncOutcome.js';
   import { library, search, sortOrder, recordSync, batchBusy } from '../lib/stores.js';
   import { libraryView } from '../lib/libraryView.js';
+  import { confirmUntrack } from '../lib/untrack.js';
   import { locale, t } from '../lib/i18n.js';
   // The scan screen's decisions live in a plain module so they can be tested
   // without opening the app — see scan.test.js, where each case is a mistake
@@ -404,22 +405,17 @@
     if (allSelected) clearLibSelection();
     else selectAllGames();
   }
+  let untracking = false;
   async function untrackSelectedGames() {
-    const n = libSelectedCount;
-    if (n === 0) return;
-    const ok = await askConfirm(
-      $t('home.untrack.message', { count: n }),
-      { title: $t('home.untrack.title'), confirmText: $t('home.untrack.confirm', { count: n }), danger: true }
-    );
-    if (!ok) return;
+    if (untracking) return;
+    untracking = true;
     try {
-      const res = await api.post('/api/games/untrack-bulk', { ids: [...libSelected] });
-      toast($t('home.untrack.success', { count: res.untracked }), 'success');
-    } catch (e) {
-      toast(e.message, 'error');
+      if (await confirmUntrack(libSelected)) {
+        selectMode = false;
+        clearLibSelection();
+      }
     } finally {
-      selectMode = false;
-      clearLibSelection();
+      untracking = false;
     }
   }
 
@@ -710,7 +706,7 @@
         <button class="btn small" on:click={toggleSelectAll}>
           {allSelected ? $t('home.library.unselectAll') : $t('home.library.selectAll', { count: $library.length })}
         </button>
-        <button class="btn small danger" disabled={libSelectedCount === 0} on:click={untrackSelectedGames}>
+        <button class="btn small danger" disabled={untracking || libSelectedCount === 0} on:click={untrackSelectedGames}>
           {$t('home.library.untrackSelected')}
         </button>
         <button class="btn small" on:click={toggleSelectMode}>{$t('home.trackForm.cancel')}</button>

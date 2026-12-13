@@ -3,6 +3,12 @@ import { hasDestination, JIANGUOYUN_BASE_URL, JIANGUOYUN_REMOTE_FOLDER, recommen
 import { translate } from './i18n.js';
 
 describe('Jianguoyun preset', () => {
+  it('discards custom headers when changing providers before saving', () => {
+    const draft = { provider: 'webhook', headers: '{"X-Example":"demo"}', headersConfigured: true };
+    expect(selectCloudProvider(draft, 'webdav')).toMatchObject({ headers: '', headersConfigured: false });
+    expect(selectCloudProvider(draft, 'webhook')).toBe(draft);
+  });
+
   it('separates an unset destination from an existing, possibly paused destination', () => {
     expect(hasDestination(recommendJianguoyunForUnset({provider:'local', url:''}))).toBe(false);
     expect(hasDestination({provider:'jianguoyun', enabled:false, passwordConfigured:true})).toBe(true);
