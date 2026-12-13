@@ -1,12 +1,9 @@
 <script>
-  import { view, navigate, settings, gameList, conflictCount, pairingRequests, syncActivity } from '../lib/stores.js';
+  import { view, navigate, settings, gameList, library, search, conflictCount, pairingRequests, syncActivity } from '../lib/stores.js';
   import { t } from '../lib/i18n.js';
   import { PRIMARY_NAV, primaryNavIsActive } from '../lib/navigation.js';
 
-  let filter = '';
-
   $: deviceName = $settings?.deviceName ?? '…';
-  $: filteredGames = $gameList.filter((g) => g.name.toLowerCase().includes(filter.toLowerCase()));
   $: activeSyncs = Object.values($syncActivity).filter((s) => s.state === 'running').length;
 
   function badgeFor(id) {
@@ -48,10 +45,10 @@
     <button class="add" title={$t('sidebar.trackGame')} on:click={() => navigate('home', { add: true })}>+</button>
   </div>
 
-  <input class="filter" placeholder={$t('sidebar.filterLibrary')} bind:value={filter} />
+  <input class="filter" placeholder={$t('sidebar.filterLibrary')} type="search" bind:value={$search} aria-label={$t('sidebar.filterLibrary')} />
 
   <div class="library">
-    {#each filteredGames as game (game.id)}
+    {#each $library as game (game.id)}
       <button
         class="game"
         class:active={$view.name === 'game' && $view.params.gameId === game.id}

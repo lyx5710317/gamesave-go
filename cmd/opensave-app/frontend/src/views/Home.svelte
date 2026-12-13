@@ -2,7 +2,10 @@
   import { gameList, peers, navigate, toast, syncActivity, askConfirm, settings } from '../lib/stores.js';
   import { api, native, coverURL, gameCover } from '../lib/api.js';
   import { backdropClose } from '../lib/backdrop.js';
-  import { t } from '../lib/i18n.js';
+  import Actions from '../components/Actions.svelte';
+  import { syncGames } from '../lib/syncOutcome.js';
+  import { library, search, sortOrder, recordSync, batchBusy } from '../lib/stores.js';
+  import { locale, t } from '../lib/i18n.js';
   // The scan screen's decisions live in a plain module so they can be tested
   // without opening the app — see scan.test.js, where each case is a mistake
   // that actually reached a build.
@@ -17,16 +20,28 @@
 
   export let params = {};
 
-  let showAdd = params.add ?? false;
-  $: if (params.add) showAdd = true;
+  let showAdd = false;
+  let fileMode = false;
+  $: if (params.add) showManualForm();
+
+  function showManualForm() {
+    if (fileMode) newPath = '';
+    fileMode = false;
+    showAdd = true;
+  }
 
   // ── Track-a-game form ────────────────────────────────────────────
   let newName = '';
   let newPath = '';
   let adding = false;
 
-  async function pickFolder() {
-    const dir = await native.selectDirectory($t('home.folderPicker'));
+  async function chooseSource(file) {
+    if (fileMode !== file) newPath = '';
+    fileMode = file;
+    showAdd = true;
+    const dir = file
+      ? await native.selectSaveSource($t('home.chooseFile'))
+      : await native.selectDirectory($t('home.folderPicker'));
     if (dir) newPath = dir;
   }
 
@@ -78,6 +93,7 @@
       newName = '';
       newPath = '';
       showAdd = false;
+      $search = '';
       navigate('game', { gameId: game.id });
     } catch (e) {
       toast(e.message, 'error');
@@ -325,10 +341,17 @@
   }
 
   async function syncAll() {
-    for (const g of $gameList) {
-      api.post(`/api/games/${g.id}/sync`).catch(() => {});
+    if ($batchBusy) return;
+    if (!Object.keys($peers).length) return navigate('devices');
+    if (!onlinePeers.length) return toast($t('sync.offline'), 'error');
+    $batchBusy = true;
+    try {
+      const summary = await syncGames($gameList.map(g => g.id),
+        id => api.post(`/api/games/${id}/sync`), recordSync);
+      toast($t('sync.summary', summary), summary.failed ? 'error' : summary.pending ? 'info' : 'success');
+    } finally {
+      $batchBusy = false;
     }
-    toast($t('home.toast.syncAll'));
   }
 
   // ── Library multi-select ─────────────────────────────────────────
@@ -349,7 +372,7 @@
     libSelectedCount = libSelected.size;
   }
   function selectAllGames() {
-    for (const g of $gameList) libSelected.add(g.id);
+    for (const g of $library) libSelected.add(g.id);
     libSelected = libSelected;
     libSelectedCount = libSelected.size;
   }
@@ -357,7 +380,12 @@
     libSelected = new Set();
     libSelectedCount = 0;
   }
-  $: allSelected = $gameList.length > 0 && libSelectedCount === $gameList.length;
+  $: if ($library) {
+    const ids = new Set($library.map(g => g.id));
+    libSelected = new Set([...libSelected].filter(id => ids.has(id)));
+    libSelectedCount = libSelected.size;
+  }
+  $: allSelected = $library.length > 0 && libSelectedCount === $library.length;
   function toggleSelectAll() {
     if (allSelected) clearLibSelection();
     else selectAllGames();
@@ -395,12 +423,18 @@
 <div class="head">
   <h2 class="page-title">{$t('home.title')}</h2>
   <div class="head-actions">
-    <button class="btn" on:click={scan} disabled={scanning}>
-      {scanning ? $t('home.scanning') : `🔍 ${$t('home.autoScan')}`}
-    </button>
-    <button class="btn" on:click={syncAll} disabled={$gameList.length === 0}>⟳ {$t('home.syncAll')}</button>
-    <button class="btn primary" on:click={() => navigate('devices')}>+ {$t('home.addDevice')}</button>
-    <button class="btn primary" on:click={() => (showAdd = !showAdd)}>+ {$t('home.trackFolder')}</button>
+    {#if Object.keys($peers).length}
+      <button class="btn" on:click={syncAll} disabled={!$gameList.length || $batchBusy}>
+        {$t($batchBusy ? 'sync.batch' : 'home.syncAll')}
+      </button>
+    {:else}
+      <button class="btn" on:click={() => navigate('devices')}>{$t('home.addDevice')}</button>
+    {/if}
+    <Actions primary label={$t('home.add')}>
+      <button class="btn" on:click={scan} disabled={scanning}>{$t(scanning ? 'home.scanning' : 'home.autoScan')}</button>
+      <button class="btn" on:click={() => chooseSource(false)}>{$t('home.chooseFolder')}</button>
+      <button class="btn" on:click={() => chooseSource(true)}>{$t('home.chooseFile')}</button>
+    </Actions>
   </div>
 </div>
 
@@ -416,7 +450,7 @@
         <label for="g-path">{$t('home.trackForm.savePath')}</label>
         <div class="path-row">
           <input id="g-path" placeholder="C:\Users\you\AppData\…" bind:value={newPath} on:keydown={(e) => e.key === 'Enter' && addGame()} />
-          <button class="btn" on:click={pickFolder}>{$t('home.trackForm.browse')}</button>
+          <button class="btn" on:click={() => chooseSource(fileMode)}>{$t('home.trackForm.browse')}</button>
         </div>
       </div>
     </div>
@@ -612,26 +646,26 @@
     <div class="stat-num">{$gameList.length}</div>
     <div class="stat-label">{$t('home.stats.games')}</div>
   </div>
-  <div class="card stat">
+  <button class="card stat" on:click={() => navigate('devices')} title={$t('nav.devices')}>
     <div class="stat-num">{onlinePeers.length}</div>
-    <div class="stat-label">{$t('home.stats.peers')}</div>
-  </div>
-  <div class="card stat">
+    <div class="stat-label">{$t('home.stats.peers')} ↗</div>
+  </button>
+  <button class="card stat" on:click={() => navigate('activity', { tab: 'devices' })}>
     <div class="stat-num">{Object.values($syncActivity).filter((s) => s.state === 'running').length}</div>
-    <div class="stat-label">{$t('home.stats.syncs')}</div>
-  </div>
+    <div class="stat-label">{$t('home.stats.syncs')} ↗</div>
+  </button>
 </div>
 
 {#if $gameList.length === 0}
   <div class="welcome">
-    <div class="welcome-icon">🎮</div>
+    <div class="welcome-icon"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3zM8 14h8m-4-4v8"/></svg></div>
     <h3>{$t('home.welcome.title')}</h3>
     <p>{$t('home.welcome.body')}</p>
     <div class="welcome-actions">
       <button class="btn primary" on:click={scan} disabled={scanning}>
-        {scanning ? $t('home.scanning') : `🔍 ${$t('home.welcome.scan')}`}
+        {scanning ? $t('home.scanning') : $t('home.welcome.scan')}
       </button>
-      <button class="btn" on:click={() => (showAdd = true)}>+ {$t('home.welcome.manual')}</button>
+      <button class="btn" on:click={showManualForm}>+ {$t('home.welcome.manual')}</button>
     </div>
     <p class="welcome-hint">{$t('home.welcome.hint')}</p>
   </div>
@@ -642,7 +676,7 @@
       <div class="select-bar">
         <span class="select-count">{$t('home.library.selected', { count: libSelectedCount })}</span>
         <button class="btn small" on:click={toggleSelectAll}>
-          {allSelected ? $t('home.library.unselectAll') : $t('home.library.selectAll', { count: $gameList.length })}
+          {allSelected ? $t('home.library.unselectAll') : $t('home.library.selectAll', { count: $library.length })}
         </button>
         <button class="btn small danger" disabled={libSelectedCount === 0} on:click={untrackSelectedGames}>
           {$t('home.library.untrackSelected')}
@@ -650,11 +684,17 @@
         <button class="btn small" on:click={toggleSelectMode}>{$t('home.trackForm.cancel')}</button>
       </div>
     {:else}
-      <button class="btn small" on:click={toggleSelectMode}>☑ {$t('home.library.select')}</button>
+      <div class="select-bar">
+        <select aria-label={$t('library.sort')} bind:value={$sortOrder}>
+          <option value="name">{$t('library.byName')}</option>
+          <option value="latest">{$t('library.byTime')}</option>
+        </select>
+        <button class="btn small" disabled={!$library.length} on:click={toggleSelectMode}>{$t('home.library.select')}</button>
+      </div>
     {/if}
   </div>
   <div class="grid">
-    {#each $gameList as game (game.id)}
+    {#each $library as game (game.id)}
       <button
         class="card game-card"
         class:selecting={selectMode}
@@ -680,19 +720,35 @@
           <div class="gc-name">{game.name}</div>
           <div class="gc-meta">
             {$t('home.card.branch')} <strong>{game.activeBranch}</strong>
-            · {$t('home.card.snapshots', { count: Object.values(game.branches ?? {}).reduce((n, b) => n + (b.snapshots?.length ?? 0), 0) })}
+            · {$t('home.card.snapshots', { count: game.count })}
           </div>
-          <div class="gc-path" title={game.savePath}>{game.savePath}</div>
+          <div class="gc-path">
+            {#if game.latest}
+              <span class="saved"></span>
+              {$t('library.latest', { time: new Date(game.latest).toLocaleString($locale, { dateStyle: 'short', timeStyle: 'short' }) })}
+            {:else}
+              {$t('library.noSnapshot')}
+            {/if}
+          </div>
           {#if $syncActivity[game.id]?.state === 'running'}
             <div class="gc-sync">{$t('home.card.syncing', { percentage: $syncActivity[game.id].percentage ?? 0 })}</div>
           {/if}
         </div>
       </button>
+    {:else}
+      <div class="empty">
+        <p>{$t('library.empty')}</p>
+        <button class="btn" on:click={() => ($search = '')}>{$t('library.reset')}</button>
+      </div>
     {/each}
   </div>
 {/if}
 
 <style>
+  .saved { display: inline-block; background: var(--success); width: 6px; height: 6px; border-radius: 50%; margin-right: 3px; }
+  button.stat { color: var(--text); cursor: pointer; }
+  button.stat:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+  .select-bar select { color: var(--text-dim); background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 8px; width: auto; font-size: 0.82rem; padding: 5px 10px; }
   .head {
     display: flex;
     align-items: center;
