@@ -81,6 +81,7 @@ type Engine struct {
 	activeSyncs     map[string]bool
 	pendingSyncs    map[string]bool // a sync was requested while one ran
 	activeConflicts map[string]*Conflict
+	manifestAccess  map[string]chan struct{} // one in-flight pull or peer scan per game
 	// rootConflicts holds divergences in a game's EXTRA save locations, keyed
 	// by game and location so several can wait on a decision at once.
 	rootConflicts map[string]*RootConflict
@@ -96,8 +97,53 @@ func New(s *store.Store, snaps *snapshot.Manager, transport Transport) *Engine {
 		activeSyncs:     map[string]bool{},
 		pendingSyncs:    map[string]bool{},
 		activeConflicts: map[string]*Conflict{},
+		manifestAccess:  map[string]chan struct{}{},
 		rootConflicts:   map[string]*RootConflict{},
 	}
+}
+
+// During the first sync both devices may ask for a manifest at once. A
+// directory walk overlapping a multi-file pull can report a partial save
+// as a second independent edit. Serialize only that game's incoming file
+// batch and outbound scans. Block requests and other games stay independent.
+func (e *Engine) lockManifest(ctx context.Context, gameID string) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e.mu.Lock()
+		done := e.manifestAccess[gameID]
+		if done == nil {
+			done = make(chan struct{})
+			e.manifestAccess[gameID] = done
+			e.mu.Unlock()
+			return func() {
+				e.mu.Lock()
+				delete(e.manifestAccess, gameID)
+				close(done)
+				e.mu.Unlock()
+			}, nil
+		}
+		e.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-done:
+		}
+	}
+}
+
+// PeerManifest serves the same coherent view to LAN and relay callers.
+// A long transfer should prompt a retry instead of serving an interim tree.
+func (e *Engine) PeerManifest(ctx context.Context, game store.Game, extra map[string]string) (delta.Manifest, map[string]error, error) {
+	wait, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	unlock, err := e.lockManifest(wait, game.ID)
+	if err != nil {
+		return delta.Manifest{}, nil, fmt.Errorf("save update in progress: %w", err)
+	}
+	defer unlock()
+	return delta.BuildMultiManifest(game.SavePath, extra)
 }
 
 // ActiveConflicts returns a snapshot of unresolved conflicts by game id.
@@ -940,6 +986,12 @@ func (e *Engine) pullFiles(ctx context.Context, peer Peer, gameID string, game s
 			}
 		}
 	}()
+
+	unlock, err := e.lockManifest(ctx, game.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	// Make sure every remote directory exists before patching into it.
 	for _, dir := range remoteData.Manifest.Dirs {

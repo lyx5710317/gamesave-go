@@ -158,6 +158,43 @@ func write(t *testing.T, dir, rel, content string) {
 	}
 }
 
+func TestPeerManifestDoesNotExposePartialPull(t *testing.T) {
+	env := setupEngine(t)
+	game, err := env.store.GetGame("game1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, env.remoteDir, "first.sav", "one")
+	write(t, env.remoteDir, "second.sav", "two")
+	checked := false
+	env.engine.Log = func(_, message string) {
+		if checked || !strings.HasPrefix(message, "file updated: ") {
+			return
+		}
+		checked = true
+		mid, err := delta.BuildManifest(env.localDir)
+		if err != nil || len(mid.Files) != 1 {
+			t.Fatal("expected to be between the two file writes")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		other := store.Game{ID: "other", SavePath: env.remoteDir}
+		if m, _, err := env.engine.PeerManifest(ctx, other, nil); err != nil || len(m.Files) != 2 {
+			t.Fatal("another game was blocked by this transfer")
+		}
+		if m, _, err := env.engine.PeerManifest(ctx, game, nil); !errors.Is(err, context.DeadlineExceeded) || len(m.Files) != 0 {
+			t.Fatal("peer could see a partially applied batch")
+		}
+	}
+	if _, err := env.engine.SyncWithPeer(context.Background(), game.ID, env.peer); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := env.engine.PeerManifest(context.Background(), game, nil)
+	if !checked || err != nil || len(got.Files) != 2 {
+		t.Fatal("the completed batch was not available to the peer")
+	}
+}
+
 func TestSync_PullNewRemoteFile(t *testing.T) {
 	env := setupEngine(t)
 	write(t, env.remoteDir, "save.dat", "remote progress")

@@ -344,7 +344,7 @@ func (w *WanClient) routeRequest(ctx context.Context, msg RelayMessage) (int, an
 		return 200, w.engine.PeerGameList()
 
 	case strings.HasPrefix(route, "/manifest/"):
-		return w.serveManifest(route)
+		return w.serveManifest(ctx, route)
 
 	case strings.HasPrefix(route, "/blocks/"):
 		return w.serveBlocks(route, msg.Body)
@@ -377,7 +377,7 @@ func (w *WanClient) routeRequest(ctx context.Context, msg RelayMessage) (int, an
 	}
 }
 
-func (w *WanClient) serveManifest(route string) (int, any) {
+func (w *WanClient) serveManifest(ctx context.Context, route string) (int, any) {
 	u, err := url.Parse(route)
 	if err != nil {
 		return 400, map[string]string{"error": "bad route"}
@@ -392,7 +392,7 @@ func (w *WanClient) serveManifest(route string) (int, any) {
 		return 404, map[string]string{"error": err.Error()}
 	}
 
-	manifest, err := delta.BuildManifest(game.SavePath)
+	manifest, _, err := w.engine.Sync.PeerManifest(ctx, game, nil)
 	if err != nil {
 		return 500, map[string]string{"error": err.Error()}
 	}

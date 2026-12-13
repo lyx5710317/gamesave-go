@@ -523,7 +523,7 @@ func (e *Engine) handleManifest(w http.ResponseWriter, r *http.Request) {
 	if rootsErr != nil {
 		extra = nil
 	}
-	manifest, failures, err := delta.BuildMultiManifest(game.SavePath, extra)
+	manifest, failures, err := e.Sync.PeerManifest(r.Context(), game, extra)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "manifest build failed: "+err.Error())
 		return

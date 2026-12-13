@@ -14,6 +14,7 @@
 - Untrack only the games included in the confirmation. Partial results now prompt a review of remaining games.
 - Discard saved custom headers when changing the backup destination. Invalid settings no longer change the cloud destination during validation.
 - Keep consecutive sync results visible for the full display time. Update notices now show only desktop releases.
+- Prevent false conflicts during initial sync by waiting for a batch of incoming save files to finish before sharing its file list with another device.
 
 ## [1.3.0] — 2026-11-21
 
