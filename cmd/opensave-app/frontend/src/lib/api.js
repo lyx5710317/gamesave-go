@@ -51,6 +51,7 @@ async function request(method, path, body) {
   });
   if (!res.ok) {
     const error = new Error(data?.error || `${method} ${path} failed (${res.status})`);
+    error.status = res.status;
     if (typeof data?.code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(data.code)) {
       error.code = data.code;
     }
@@ -143,6 +144,7 @@ export const native = {
   // Reveals a folder in the system file manager. Resolves to '' on success,
   // or a message explaining why it couldn't be opened.
   openFolder: (path) => app()?.OpenFolder(path) ?? Promise.resolve(''),
+  selectSaveSource: (title) => app()?.SelectSaveSource(title ?? '') ?? Promise.resolve(''),
   selectFile: (title) => app()?.SelectFile(title ?? '') ?? Promise.resolve(''),
   selectBackupFile: (title) => app()?.SelectBackupFile(title ?? '') ?? Promise.resolve(''),
   selectSaveFile: (title, name) => app()?.SelectSaveFile(title ?? '', name ?? '') ?? Promise.resolve(''),

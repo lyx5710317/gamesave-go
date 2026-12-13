@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api } from './api.js';
+import { api, native } from './api.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('daemon HTTP responses', () => {
+  it('uses the unrestricted save picker separately from the program picker', async () => {
+    const SelectSaveSource = vi.fn(async () => 'fixture.sav');
+    const SelectFile = vi.fn();
+    vi.stubGlobal('window', { go: { main: { App: { SelectSaveSource, SelectFile } } } });
+    expect(await native.selectSaveSource('Save')).toBe('fixture.sav');
+    expect(SelectFile).not.toHaveBeenCalled();
+  });
+
   it('rejects a successful HTTP status with a malformed body', async () => {
     vi.stubGlobal('fetch', async () => new Response('{"success":'));
     await expect(api.post('/fixture', {})).rejects.toThrow('invalid JSON');

@@ -227,6 +227,15 @@ func (a *App) SelectDirectory(title string) string {
 	return dir
 }
 
+// SelectSaveSource accepts arbitrary save files, including extensionless saves.
+func (a *App) SelectSaveSource(title string) string {
+	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: title})
+	if err != nil {
+		return ""
+	}
+	return file
+}
+
 // SelectFile opens the native file picker (executables for game launch).
 func (a *App) SelectFile(title string) string {
 	if title == "" {
