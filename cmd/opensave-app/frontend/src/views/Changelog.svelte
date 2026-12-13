@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { navigate } from '../lib/stores.js';
   import { native } from '../lib/api.js';
   import ReleaseNotes from '../components/ReleaseNotes.svelte';
   import { t } from '../lib/i18n.js';
@@ -25,6 +26,7 @@
 
 <div class="page">
   <header class="head">
+    <button class="btn icon" title={$t('edit.back')} on:click={() => navigate('settings', { tab: 'about' })}>←</button>
     <div>
       <h1>{$t('changelog.title')}</h1>
       <p class="sub">{$t('changelog.subtitle')}</p>

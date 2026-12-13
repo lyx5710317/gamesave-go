@@ -1,8 +1,9 @@
 <script>
   import { onMount } from 'svelte';
-  import { guardNavigation, reviewChanges, settings, toast, askConfirm, gameList, navigate, pairingRequests } from '../lib/stores.js';
+  import { showAbout, guardNavigation, reviewChanges, settings, toast, askConfirm, gameList, navigate, pairingRequests } from '../lib/stores.js';
   import { api, native } from '../lib/api.js';
   import { locale, t } from '../lib/i18n.js';
+  import { settingsChanges } from '../lib/navigation.js';
   import { theme } from '../lib/theme.js';
 
   export let params = {};
@@ -57,37 +58,56 @@
       toast(
         res.removed > 0
           ? $t('settings.cleanup.removed', { count: res.removed, size: mb })
-          : $t('settings.cleanup.none'),
+          : $t('settings.cleanup.updated'),
         'success'
       );
     } catch (e) {
-      toast($t('settings.error.cleanup'), 'error');
+      toast($t(e.status === 409 ? 'settings.cleanup.changed' : 'settings.error.cleanup'), 'error');
     } finally {
       pruning = false;
     }
   }
 
-  $: if ($settings && !draft) {
-    draft = structuredClone($settings);
+  function normalizedDraft(source) {
+    const draft = structuredClone(source);
+    draft.deviceType ??= 'desktop';
+    draft.speedLimit ??= 0;
+    draft.startOnBoot ??= false;
+    draft.autoDeleteBackups ??= false;
+    draft.hostRelay ??= false;
+    draft.autoSyncOnTrack ??= true;
+    draft.matchByAppId ??= false;
+    draft.autoDeleteDays ??= 30;
     // older daemons may omit cloudSync from the settings payload
     draft.cloudSync ??= {
       enabled: false, provider: 'local', url: '', username: '', password: '', headers: '{}', folderId: ''
     };
     // Older daemons predate the separate manual-snapshot budget; 0 is the
     // "keep forever" default, so an omitted value behaves as it should.
+    draft.cloudSync.enabled ??= false;
     draft.defaultMaxManualSnapshots ??= 0;
     // Older daemons predate the update channel; stable is the default.
     draft.updateChannel ??= 'stable';
+    return draft;
+  }
+
+  $: if ($settings && !draft) {
+    draft = normalizedDraft($settings);
     saved = JSON.stringify(draft);
   }
 
   async function save() {
     busy = true;
     try {
-      const updated = await api.post('/api/settings', draft);
+      const baseline = JSON.parse(saved);
+      const submitted = JSON.stringify(draft);
+      const patch = settingsChanges(baseline, draft);
+      const updated = await api.post('/api/settings', patch);
       settings.set(updated);
-      draft = structuredClone(updated);
-      saved = JSON.stringify(draft);
+      const next = normalizedDraft(updated);
+      saved = JSON.stringify(next);
+      if (JSON.stringify(draft) !== submitted) return false;
+      draft = next;
       toast($t('settings.saved'), 'success');
       return true;
     } catch (e) {
@@ -194,16 +214,15 @@
 {#if !draft}
   <p class="quiet">{$t('settings.loading')}</p>
 {:else}
-  <div class="pill-tabs" style="margin-bottom: 18px;">
-    <button class:active={tab === 'general'} on:click={() => (tab = 'general')}>{$t('settings.tabs.general')}</button>
-    <button class:active={tab === 'sync'} on:click={() => (tab = 'sync')}>{$t('settings.tabs.sync')}</button>
-    <button class:active={tab === 'storage'} on:click={() => (tab = 'storage')}>{$t('settings.tabs.storage')}</button>
-    <button class:active={tab === 'advanced'} on:click={() => (tab = 'advanced')}>{$t('settings.tabs.advanced')}</button>
+  <div class="pill-tabs">
+    {#each ['general', 'appearance', 'storage', 'sync', 'scanner', 'advanced', 'about'] as id}
+      <button class:active={tab === id} aria-pressed={tab === id} on:click={() => (tab = id)}>{$t('settings.tabs.' + id)}</button>
+    {/each}
   </div>
 
   {#if tab === 'general'}
     <div class="card">
-      <h3 class="section-title">🌐 {$t('settings.language.section')}</h3>
+      <h3 class="section-title">{$t('settings.language.section')}</h3>
       <div class="field" style="margin-bottom: 0;">
         <label for="s-language">{$t('settings.language.label')}</label>
         <select id="s-language" bind:value={$locale}>
@@ -214,6 +233,41 @@
       </div>
     </div>
 
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.device.section')}</h3>
+      <div class="field">
+        <label for="s-name">{$t('settings.device.name')}</label>
+        <input id="s-name" bind:value={draft.deviceName} />
+      </div>
+      <div class="field">
+        <label for="s-type">{$t('settings.device.type')}</label>
+        <select id="s-type" bind:value={draft.deviceType}>
+          <option value="desktop">{$t('settings.device.types.desktop')}</option>
+          <option value="deck">{$t('settings.device.types.deck')}</option>
+          <option value="handheld">{$t('settings.device.types.handheld')}</option>
+          <option value="mobile">{$t('settings.device.types.mobile')}</option>
+        </select>
+        <span class="hint">{$t('settings.device.typeHint')}</span>
+      </div>
+      <div class="field">
+        <label for="s-node">{$t('settings.device.id')}</label>
+        <input id="s-node" value={draft.nodeId ?? ''} readonly class="mono" />
+        <span class="hint">{$t('settings.device.idHint')}</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.startup.section')}</h3>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.startOnBoot} />
+        {$t('settings.startup.enable')}
+      </label>
+      <p class="hint" style="margin-top: 6px;">
+        {$t('settings.startup.hint')}
+      </p>
+    </div>
+
+  {:else if tab === 'appearance'}
     <section class="card appearance" aria-labelledby="appearance-title">
       <h3 id="appearance-title" class="section-title">
         <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
@@ -242,63 +296,27 @@
       <p id="theme-hint">{$t('settings.appearance.hint')}</p>
     </section>
 
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🖥️ {$t('settings.device.section')}</h3>
-      <div class="field">
-        <label for="s-name">{$t('settings.device.name')}</label>
-        <input id="s-name" bind:value={draft.deviceName} />
-      </div>
-      <div class="field">
-        <label for="s-type">{$t('settings.device.type')}</label>
-        <select id="s-type" bind:value={draft.deviceType}>
-          <option value="desktop">{$t('settings.device.types.desktop')}</option>
-          <option value="deck">{$t('settings.device.types.deck')}</option>
-          <option value="handheld">{$t('settings.device.types.handheld')}</option>
-          <option value="mobile">{$t('settings.device.types.mobile')}</option>
-        </select>
-        <span class="hint">{$t('settings.device.typeHint')}</span>
-      </div>
-      <div class="field">
-        <label for="s-node">{$t('settings.device.id')}</label>
-        <input id="s-node" value={draft.nodeId ?? ''} readonly class="mono" />
-        <span class="hint">{$t('settings.device.idHint')}</span>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🚀 {$t('settings.startup.section')}</h3>
-      <label class="check">
-        <input type="checkbox" bind:checked={draft.startOnBoot} />
-        {$t('settings.startup.enable')}
-      </label>
-      <p class="hint" style="margin-top: 6px;">
-        {$t('settings.startup.hint')}
-      </p>
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🧪 {$t('settings.updates.section')}</h3>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={draft.updateChannel === 'beta'}
-          on:change={(e) => (draft.updateChannel = e.currentTarget.checked ? 'beta' : 'stable')}
-        />
-        {$t('settings.updates.beta')}
-      </label>
-      <p class="hint" style="margin-top: 6px;">
-        {#if onPreRelease}
-          {$t('settings.updates.prereleaseBefore')} <strong>{appVersion}</strong>{$t('settings.updates.prereleaseAfter')}
-        {:else}
-          {$t('settings.updates.hint')}
-        {/if}
-      </p>
-      <p class="hint">{$t('settings.updates.source')}</p>
-    </div>
-
   {:else if tab === 'sync'}
+    <div class="advanced-links">
+        <button class="advanced-link" on:click={() => navigate('devices', { fromSettings: true })}>
+          <span class="advanced-icon" aria-hidden="true"><svg width="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3M7 21h10"/></svg></span>
+          <span class="advanced-copy">
+            <strong>{$t('settings.advanced.deviceSync')}</strong>
+            <small>{$t('settings.advanced.deviceSyncHint')}</small>
+          </span>
+          <span class="advanced-actions">
+            {#if $pairingRequests.length > 0}
+              <span class="advanced-badge">
+                {$t('settings.advanced.pendingPairings', { count: $pairingRequests.length })}
+              </span>
+            {/if}
+            <span class="advanced-open">{$t('settings.advanced.open')} →</span>
+          </span>
+        </button>
+
+    </div>
     <div class="card">
-      <h3 class="section-title">🔄 {$t('settings.sync.section')}</h3>
+      <h3 class="section-title">{$t('settings.sync.section')}</h3>
       <label class="check">
         <input type="checkbox" bind:checked={draft.autoSyncOnTrack} />
         {$t('settings.sync.onTrack')}
@@ -323,7 +341,166 @@
     </div>
 
     <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🌐 {$t('settings.relay.section')}</h3>
+      <h3 class="section-title">{$t('settings.cloud.section')}</h3>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.cloudSync.enabled} />
+        {$t('settings.cloud.autoMirror')}
+      </label>
+      <p class="hint" style="margin-top: 6px;">
+        {$t('settings.cloud.autoMirrorHint')}
+      </p>
+      <button class="btn small" on:click={() => navigate('cloud', { tab: 'setup' })}>{$t('cloud.tab.setup')} →</button>
+      <div class="field" style="margin-top: 14px;">
+        <label for="s-driveid">{$t('settings.cloud.driveFolderId')}</label>
+        <input id="s-driveid" bind:value={draft.cloudSync.folderId} placeholder={$t('settings.cloud.driveFolderPlaceholder')} />
+        <span class="hint">
+          {$t('settings.cloud.driveFolderHint')}
+        </span>
+      </div>
+      <!-- The client-ID inputs that used to sit here have moved to Cloud
+           Backup, beside the provider they belong to. Two screens writing one
+           setting is a way to be told two different things; and the version
+           there can also take the client SECRET, warns that changing an id
+           signs you out, and gives OneDrive the portal link it needs — none of
+           which fitted a row of three bare boxes. -->
+      <div class="field" style="margin-bottom: 0;">
+        <label for="s-oauth-moved">{$t('settings.cloud.ownApp')}</label>
+        <span class="hint" id="s-oauth-moved">
+          {$t('settings.cloud.ownAppHint')}
+        </span>
+      </div>
+    </div>
+
+  {:else if tab === 'storage'}
+    <div class="card">
+      <h3 class="section-title">{$t('settings.storage.section')}</h3>
+      <div class="field">
+        <label for="s-backups">{$t('settings.storage.backups')}</label>
+        <div class="path-row">
+          <input id="s-backups" bind:value={draft.backupsDir} />
+          <button class="btn" on:click={pickBackupsDir}>{$t('settings.browse')}</button>
+        </div>
+        <span class="hint">{$t('settings.storage.backupsHint')}</span>
+      </div>
+      <div class="field">
+        <label for="s-sync-backups">{$t('settings.storage.safety')}</label>
+        <div class="path-row">
+          <input id="s-sync-backups" bind:value={draft.syncBackupsDir} placeholder={$t('settings.storage.safetyPlaceholder')} />
+          <button class="btn" on:click={pickSyncBackupsDir}>{$t('settings.browse')}</button>
+        </div>
+        <span class="hint">{$t('settings.storage.safetyHint')}</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.retention.section')}</h3>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.autoDeleteBackups} />
+        {$t('settings.retention.autoDelete')}
+      </label>
+      {#if draft.autoDeleteBackups}
+        <div class="field" style="margin-top: 10px;">
+          <label for="s-days">{$t('settings.retention.period')}</label>
+          <select id="s-days" bind:value={draft.autoDeleteDays}>
+            <option value={7}>{$t('settings.retention.days', { count: 7 })}</option>
+            <option value={14}>{$t('settings.retention.days', { count: 14 })}</option>
+            <option value={30}>{$t('settings.retention.days', { count: 30 })}</option>
+            <option value={60}>{$t('settings.retention.days', { count: 60 })}</option>
+            <option value={90}>{$t('settings.retention.days', { count: 90 })}</option>
+            <option value={180}>{$t('settings.retention.days', { count: 180 })}</option>
+          </select>
+        </div>
+      {/if}
+    </div>
+
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.history.section')}</h3>
+      <div class="field">
+        <label for="s-max-snaps">{$t('settings.history.autoLimit')}</label>
+        <input id="s-max-snaps" type="number" min="0" style="max-width: 120px;" bind:value={draft.defaultMaxSnapshots} />
+        <span class="hint">
+          {$t('settings.history.autoHint')}
+        </span>
+      </div>
+      <div class="field">
+        <label for="s-max-manual-snaps">{$t('settings.history.manualLimit')}</label>
+        <input id="s-max-manual-snaps" type="number" min="0" style="max-width: 120px;" bind:value={draft.defaultMaxManualSnapshots} />
+        <span class="hint">
+          {$t('settings.history.manualHint')}
+        </span>
+      </div>
+      <div class="field" style="margin-bottom: 0;">
+        <div>
+          <label class="check">
+            <input type="checkbox" disabled={pruning} bind:checked={resetLimits} />
+            {$t('settings.cleanup.apply')}
+          </label>
+          <button class="btn small" disabled={pruning || busy || (resetLimits && dirty)} on:click={cleanUpSnapshots}>
+            {pruning ? $t('settings.cleanup.cleaning') : $t('settings.cleanup.action')}
+          </button>
+        </div>
+        <span class="hint">
+          {$t('settings.cleanup.hint')}
+        </span>
+      </div>
+    </div>
+
+  {:else if tab === 'scanner'}
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.scanner.section')}</h3>
+      <div class="field" style="margin-bottom: 0;">
+        <label for="s-scan-paths">{$t('settings.scanner.extraFolders')}</label>
+        <span class="hint">{$t('settings.scanner.extraHint')}</span>
+        {#each draft.customScanPaths ?? [] as p, i}
+          <div class="rule-row">
+            <span class="rule-path" title={p}>{p}</span>
+            <button class="btn small danger" on:click={() => removeScanPath(i)}>✕</button>
+          </div>
+        {/each}
+        <button id="s-scan-paths" class="btn small" on:click={addScanPath}>{$t('settings.scanner.addFolder')}</button>
+      </div>
+
+      <div class="field" style="margin: 18px 0 0;">
+        <label for="s-exclude-paths">{$t('settings.scanner.excludeFolders')}</label>
+        <span class="hint">{$t('settings.scanner.excludeHint')}</span>
+        {#each draft.excludePaths ?? [] as p, i}
+          <div class="rule-row">
+            <span class="rule-path" title={p}>{p}</span>
+            <button class="btn small danger" on:click={() => removeExcludePath(i)}>✕</button>
+          </div>
+        {/each}
+        <button id="s-exclude-paths" class="btn small" on:click={addExcludePath}>{$t('settings.scanner.excludeFolder')}</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.paths.section')}</h3>
+      <div class="field" style="margin-bottom: 0;">
+        <span class="hint">{$t('settings.paths.hint')}</span>
+        {#each draft.pathTranslations ?? [] as rule, i}
+          <div class="rule-row">
+            <input placeholder={$t('settings.paths.from')} bind:value={rule.fromPattern} />
+            <span class="arrow">→</span>
+            <input placeholder={$t('settings.paths.to')} bind:value={rule.toPattern} />
+            <button class="btn small danger" on:click={() => removeRule(i)}>✕</button>
+          </div>
+        {/each}
+        <button id="s-rules" class="btn small" on:click={addRule}>{$t('settings.paths.add')}</button>
+      </div>
+    </div>
+
+  {:else if tab === 'advanced'}
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.network.section')}</h3>
+      <div class="field" style="margin-bottom: 0;">
+        <label for="s-port">{$t('settings.network.port')}</label>
+        <input id="s-port" type="number" bind:value={draft.port} />
+        <span class="hint">{$t('settings.network.portHint')}</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 14px;">
+      <h3 class="section-title">{$t('settings.relay.section')}</h3>
       <div class="field">
         <label for="s-relay-url">{$t('settings.relay.url')}</label>
         <input id="s-relay-url" bind:value={draft.relayUrl} placeholder="wss://relay.opensave.org" />
@@ -363,137 +540,7 @@
     </div>
 
     <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">☁️ {$t('settings.cloud.section')}</h3>
-      <label class="check">
-        <input type="checkbox" bind:checked={draft.cloudSync.enabled} />
-        {$t('settings.cloud.autoMirror')}
-      </label>
-      <p class="hint" style="margin-top: 6px;">
-        {$t('settings.cloud.autoMirrorHint')}
-      </p>
-      <div class="field" style="margin-top: 14px;">
-        <label for="s-driveid">{$t('settings.cloud.driveFolderId')}</label>
-        <input id="s-driveid" bind:value={draft.cloudSync.folderId} placeholder={$t('settings.cloud.driveFolderPlaceholder')} />
-        <span class="hint">
-          {$t('settings.cloud.driveFolderHint')}
-        </span>
-      </div>
-      <!-- The client-ID inputs that used to sit here have moved to Cloud
-           Backup, beside the provider they belong to. Two screens writing one
-           setting is a way to be told two different things; and the version
-           there can also take the client SECRET, warns that changing an id
-           signs you out, and gives OneDrive the portal link it needs — none of
-           which fitted a row of three bare boxes. -->
-      <div class="field" style="margin-bottom: 0;">
-        <label for="s-oauth-moved">{$t('settings.cloud.ownApp')}</label>
-        <span class="hint" id="s-oauth-moved">
-          {$t('settings.cloud.ownAppHint')}
-        </span>
-      </div>
-    </div>
-  {:else if tab === 'storage'}
-    <div class="card">
-      <h3 class="section-title">🗄️ {$t('settings.storage.section')}</h3>
-      <div class="field">
-        <label for="s-backups">{$t('settings.storage.backups')}</label>
-        <div class="path-row">
-          <input id="s-backups" bind:value={draft.backupsDir} />
-          <button class="btn" on:click={pickBackupsDir}>{$t('settings.browse')}</button>
-        </div>
-        <span class="hint">{$t('settings.storage.backupsHint')}</span>
-      </div>
-      <div class="field">
-        <label for="s-sync-backups">{$t('settings.storage.safety')}</label>
-        <div class="path-row">
-          <input id="s-sync-backups" bind:value={draft.syncBackupsDir} placeholder={$t('settings.storage.safetyPlaceholder')} />
-          <button class="btn" on:click={pickSyncBackupsDir}>{$t('settings.browse')}</button>
-        </div>
-        <span class="hint">{$t('settings.storage.safetyHint')}</span>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🧹 {$t('settings.retention.section')}</h3>
-      <label class="check">
-        <input type="checkbox" bind:checked={draft.autoDeleteBackups} />
-        {$t('settings.retention.autoDelete')}
-      </label>
-      {#if draft.autoDeleteBackups}
-        <div class="field" style="margin-top: 10px;">
-          <label for="s-days">{$t('settings.retention.period')}</label>
-          <select id="s-days" bind:value={draft.autoDeleteDays}>
-            <option value={7}>{$t('settings.retention.days', { count: 7 })}</option>
-            <option value={14}>{$t('settings.retention.days', { count: 14 })}</option>
-            <option value={30}>{$t('settings.retention.days', { count: 30 })}</option>
-            <option value={60}>{$t('settings.retention.days', { count: 60 })}</option>
-            <option value={90}>{$t('settings.retention.days', { count: 90 })}</option>
-            <option value={180}>{$t('settings.retention.days', { count: 180 })}</option>
-          </select>
-        </div>
-      {/if}
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">📸 {$t('settings.history.section')}</h3>
-      <div class="field">
-        <label for="s-max-snaps">{$t('settings.history.autoLimit')}</label>
-        <input id="s-max-snaps" type="number" min="0" style="max-width: 120px;" bind:value={draft.defaultMaxSnapshots} />
-        <span class="hint">
-          {$t('settings.history.autoHint')}
-        </span>
-      </div>
-      <div class="field">
-        <label for="s-max-manual-snaps">{$t('settings.history.manualLimit')}</label>
-        <input id="s-max-manual-snaps" type="number" min="0" style="max-width: 120px;" bind:value={draft.defaultMaxManualSnapshots} />
-        <span class="hint">
-          {$t('settings.history.manualHint')}
-        </span>
-      </div>
-      <div class="field" style="margin-bottom: 0;">
-        <div>
-          <label class="check">
-            <input type="checkbox" disabled={pruning} bind:checked={resetLimits} />
-            {$t('settings.cleanup.apply')}
-          </label>
-          <button class="btn small" disabled={pruning || busy || (resetLimits && dirty)} on:click={cleanUpSnapshots}>
-            {pruning ? $t('settings.cleanup.cleaning') : $t('settings.cleanup.action')}
-          </button>
-        </div>
-        <span class="hint">
-          {$t('settings.cleanup.hint')}
-        </span>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🔎 {$t('settings.scanner.section')}</h3>
-      <div class="field" style="margin-bottom: 0;">
-        <label for="s-scan-paths">{$t('settings.scanner.extraFolders')}</label>
-        <span class="hint">{$t('settings.scanner.extraHint')}</span>
-        {#each draft.customScanPaths ?? [] as p, i}
-          <div class="rule-row">
-            <span class="rule-path" title={p}>{p}</span>
-            <button class="btn small danger" on:click={() => removeScanPath(i)}>✕</button>
-          </div>
-        {/each}
-        <button id="s-scan-paths" class="btn small" on:click={addScanPath}>{$t('settings.scanner.addFolder')}</button>
-      </div>
-
-      <div class="field" style="margin: 18px 0 0;">
-        <label for="s-exclude-paths">{$t('settings.scanner.excludeFolders')}</label>
-        <span class="hint">{$t('settings.scanner.excludeHint')}</span>
-        {#each draft.excludePaths ?? [] as p, i}
-          <div class="rule-row">
-            <span class="rule-path" title={p}>{p}</span>
-            <button class="btn small danger" on:click={() => removeExcludePath(i)}>✕</button>
-          </div>
-        {/each}
-        <button id="s-exclude-paths" class="btn small" on:click={addExcludePath}>{$t('settings.scanner.excludeFolder')}</button>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🧹 {$t('settings.reset.section')}</h3>
+      <h3 class="section-title">{$t('settings.reset.section')}</h3>
       <div class="field" style="margin-bottom: 0;">
         <span class="hint">{$t('settings.reset.hint')}</span>
         <button
@@ -506,67 +553,50 @@
         </button>
       </div>
     </div>
-  {:else if tab === 'advanced'}
+
+  {:else if tab === 'about'}
     <div class="card">
-      <h3 class="section-title">🧰 {$t('settings.advanced.section')}</h3>
-      <p class="hint advanced-intro">{$t('settings.advanced.intro')}</p>
+      <h3 class="section-title">{$t('settings.tabs.about')} · {appVersion || '—'}</h3>
       <div class="advanced-links">
-        <button class="advanced-link" on:click={() => navigate('devices')}>
-          <span class="advanced-icon" aria-hidden="true">🖥️</span>
-          <span class="advanced-copy">
-            <strong>{$t('settings.advanced.deviceSync')}</strong>
-            <small>{$t('settings.advanced.deviceSyncHint')}</small>
-          </span>
-          <span class="advanced-actions">
-            {#if $pairingRequests.length > 0}
-              <span class="advanced-badge">
-                {$t('settings.advanced.pendingPairings', { count: $pairingRequests.length })}
-              </span>
-            {/if}
-            <span class="advanced-open">{$t('settings.advanced.open')} →</span>
-          </span>
-        </button>
+        <button class="btn" on:click={() => ($showAbout = true)}>{$t('settings.aboutApp')}</button>
         <button class="advanced-link" on:click={() => navigate('changelog')}>
-          <span class="advanced-icon" aria-hidden="true">📄</span>
+          <span class="advanced-icon" aria-hidden="true"><svg width="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
           <span class="advanced-copy">
             <strong>{$t('settings.advanced.changelog')}</strong>
             <small>{$t('settings.advanced.changelogHint')}</small>
           </span>
           <span class="advanced-open">{$t('settings.advanced.open')} →</span>
         </button>
+
       </div>
     </div>
-
     <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">⚙️ {$t('settings.network.section')}</h3>
-      <div class="field" style="margin-bottom: 0;">
-        <label for="s-port">{$t('settings.network.port')}</label>
-        <input id="s-port" type="number" bind:value={draft.port} />
-        <span class="hint">{$t('settings.network.portHint')}</span>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top: 14px;">
-      <h3 class="section-title">🔀 {$t('settings.paths.section')}</h3>
-      <div class="field" style="margin-bottom: 0;">
-        <span class="hint">{$t('settings.paths.hint')}</span>
-        {#each draft.pathTranslations ?? [] as rule, i}
-          <div class="rule-row">
-            <input placeholder={$t('settings.paths.from')} bind:value={rule.fromPattern} />
-            <span class="arrow">→</span>
-            <input placeholder={$t('settings.paths.to')} bind:value={rule.toPattern} />
-            <button class="btn small danger" on:click={() => removeRule(i)}>✕</button>
-          </div>
-        {/each}
-        <button id="s-rules" class="btn small" on:click={addRule}>{$t('settings.paths.add')}</button>
-      </div>
+      <h3 class="section-title">{$t('settings.updates.section')}</h3>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={draft.updateChannel === 'beta'}
+          on:change={(e) => (draft.updateChannel = e.currentTarget.checked ? 'beta' : 'stable')}
+        />
+        {$t('settings.updates.beta')}
+      </label>
+      <p class="hint" style="margin-top: 6px;">
+        {#if onPreRelease}
+          {$t('settings.updates.prereleaseBefore')} <strong>{appVersion}</strong>{$t('settings.updates.prereleaseAfter')}
+        {:else}
+          {$t('settings.updates.hint')}
+        {/if}
+      </p>
+      <p class="hint">{$t('settings.updates.source')}</p>
     </div>
   {/if}
 
+  {#if dirty}
   <div class="save-bar">
-    {#if dirty}<span class="hint">{$t('edit.title')}</span>{/if}
-    <button class="btn primary" disabled={busy || pruning || !dirty} on:click={save}>{$t('settings.saveChanges')}</button>
+    <span class="hint">{$t('edit.title')}</span>
+    <button class="btn primary" disabled={busy || pruning} on:click={save}>{$t('settings.saveChanges')}</button>
   </div>
+  {/if}
 {/if}
 
 <style>
@@ -754,10 +784,10 @@
     justify-content: flex-end;
     margin-top: 16px;
   }
-  .advanced-intro {
-    margin: -2px 0 14px;
-  }
+  .pill-tabs { gap: 6px; margin-bottom: 16px; }
+  .pill-tabs button { padding: 8px 12px; font-size: 0.88rem; }
   .advanced-links {
+    margin-bottom: 14px;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     gap: 10px;
