@@ -1,6 +1,6 @@
 module github.com/opensave/opensave
 
-go 1.26.11
+go 1.26.12
 
 require (
 	fyne.io/systray v1.12.2

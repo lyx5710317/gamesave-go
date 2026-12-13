@@ -2,6 +2,8 @@
 
 ## Desktop v1.3.1 audit and release — 2026-12-13
 
+- [x] Supersede the first unpublished Windows candidate. A subsequent govulncheck scan using Go 1.26.11 reported three reachable standard library advisories. Require the 1.26.12 patch in go.mod for both CI and release builds.
+
 - [x] Reproduce invalid settings partially applying, custom headers following a changed address, malformed cleanup and untrack requests executing, and a prior sync timer clearing a newer result. Validate settings before mutation, serialize API settings edits, reset destination-specific headers, validate batch actions and bind desktop confirmations to the original game IDs. Preserve immediate CLI pruning.
 - [x] Use desktop release notes in English and Simplified Chinese instead of comparing desktop versions with upstream core releases. Skip greetings on rebuild and downgrade. Repack the Windows installer after stamping and compare the extracted executable before attestation.
 - [x] Local PASS `go test ./...` (Go 1.27.3, E2E 623.688s, subsequent cached rerun), `go vet ./...`, `go mod verify`, desktop version and linker checks, `npm test` (169), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). NSIS repack and payload hash check passed in an isolated staging folder. Browser fixtures verified cancellation and changing Webhook and WebDAV destinations. SKIPPED live provider operations, Steam Deck hardware, native install and upgrade. The existing 1.2.0 app, uninstaller and two shortcuts retained their original hashes.
