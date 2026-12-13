@@ -15,8 +15,46 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestDesktopUpdateNotes(t *testing.T) {
+	app := NewApp()
+	if len(app.WhatsNew()) != 0 {
+		t.Fatal("new installation got upgrade notes")
+	}
+	app.updatedFrom = "1.3.0"
+	for _, lang := range []string{"zh-CN", "en"} {
+		app.SetTrayLocale(lang)
+		all := app.ChangelogReleases()
+		if len(all) < 2 || all[0].Version != AppVersion || all[1].Version != "1.3.0" {
+			t.Errorf("wrong desktop history for %s", lang)
+		}
+		notes := app.WhatsNew()
+		if len(notes) != 1 || notes[0].Version != AppVersion || len(notes[0].Sections) == 0 {
+			t.Errorf("expected only %s notes for %s, got %d releases", AppVersion, lang, len(notes))
+		}
+		if strings.Contains(app.Changelog(), "游戏库") != (lang == "zh-CN") {
+			t.Errorf("wrong changelog language for %s", lang)
+		}
+	}
+}
+
+func TestVersionStampOnlyAnnouncesUpgrades(t *testing.T) {
+	for _, previous := range []string{AppVersion, "9.0.0", "1.3.0"} {
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, "last-version"), []byte(previous+"|1"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if previous == "1.3.0" {
+			want = previous
+		}
+		if got := stampVersionFile(home); got != want {
+			t.Errorf("from %s got %q, want %q", previous, got, want)
+		}
+	}
+}
+
 func TestDesktopProductVersion(t *testing.T) {
-	const wantVersion = "1.3.0"
+	const wantVersion = "1.3.1"
 	if AppVersion != wantVersion {
 		t.Fatalf("desktop version = %q, want %s", AppVersion, wantVersion)
 	}
@@ -90,6 +128,9 @@ func TestShouldOfferDesktopRelease(t *testing.T) {
 		{"1.3.0 upgrades 1.2.1", "v1.3.0", "1.2.1", "v1.2.1", true},
 		{"1.3.0 never offers itself", "v1.3.0", "1.3.0", "v1.3.0", false},
 		{"1.3.0 source build never offers itself", "v1.3.0", "1.3.0", "", false},
+		{"1.3.1 upgrades 1.3.0", "v1.3.1", "1.3.0", "v1.3.0", true},
+		{"1.3.1 never offers itself", "v1.3.1", "1.3.1", "v1.3.1", false},
+		{"1.3.1 source build never offers itself", "v1.3.1", "1.3.1", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -291,15 +332,27 @@ func TestReleaseWorkflowSeparatesDesktopAndPeerVersions(t *testing.T) {
 		}
 	}
 	windows := workflow.Jobs["windows"]
+	var packaging []string
 	var candidateBuild string
 	attested := false
 	for _, step := range windows.Steps {
 		switch step.Name {
+		case "Stamp version metadata (rcedit)":
+			packaging = append(packaging, "stamp")
+		case "Repack and verify the stamped Windows application":
+			if !strings.Contains(step.Run, "makensis") || !strings.Contains(step.Run, "Get-FileHash") {
+				t.Fatal("installer must include the same executable as the portable download")
+			}
+			packaging = append(packaging, "repack")
 		case "Build Windows app (NSIS installer + portable exe)":
 			candidateBuild = step.Run
 		case "Attest Windows release files":
+			packaging = append(packaging, "attest")
 			attested = step.Uses == "actions/attest@v4"
 		}
+	}
+	if !slices.Equal(packaging, []string{"stamp", "repack", "attest"}) {
+		t.Fatalf("incorrect installer packaging order %v", packaging)
 	}
 	if !strings.Contains(candidateBuild, `if [ "$GITHUB_EVENT_NAME" = "push" ]; then`) ||
 		!strings.Contains(candidateBuild, `wails build -nsis -ldflags "$LD"`) ||
@@ -375,7 +428,8 @@ func TestReleaseWorkflowSeparatesDesktopAndPeerVersions(t *testing.T) {
 	if strings.Contains(string(raw), "WINDOWS_CERT_BASE64") || strings.Contains(string(raw), "HAS_SIGNING") {
 		t.Fatal("unsigned open-source release policy must not depend on commercial signing secrets")
 	}
-	if !strings.Contains(releaseBody, "Windows 可能出现 SmartScreen 提示") ||
+	if !strings.Contains(releaseBody, "GameSave Go v"+AppVersion) ||
+		!strings.Contains(releaseBody, "Windows 可能出现 SmartScreen 提示") ||
 		!strings.Contains(releaseBody, "SHA256SUMS") ||
 		!strings.Contains(releaseBody, "gh attestation verify") {
 		t.Fatal("public release notes must disclose unsigned Windows builds and verification")

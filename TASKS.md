@@ -1,5 +1,13 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop v1.3.1 audit and release — 2026-12-13
+
+- [x] Reproduce invalid settings partially applying, custom headers following a changed address, malformed cleanup and untrack requests executing, and a prior sync timer clearing a newer result. Validate settings before mutation, serialize API settings edits, reset destination-specific headers, validate batch actions and bind desktop confirmations to the original game IDs. Preserve immediate CLI pruning.
+- [x] Use desktop release notes in English and Simplified Chinese instead of comparing desktop versions with upstream core releases. Skip greetings on rebuild and downgrade. Repack the Windows installer after stamping and compare the extracted executable before attestation.
+- [x] Local PASS `go test ./...` (Go 1.27.3, E2E 623.688s, subsequent cached rerun), `go vet ./...`, `go mod verify`, desktop version and linker checks, `npm test` (169), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). NSIS repack and payload hash check passed in an isolated staging folder. Browser fixtures verified cancellation and changing Webhook and WebDAV destinations. SKIPPED live provider operations, Steam Deck hardware, native install and upgrade. The existing 1.2.0 app, uninstaller and two shortcuts retained their original hashes.
+- [x] Desktop npm audit and Decky runtime audit PASS. Updated the Decky build dependency cross-spawn to 7.1.2. First Rollup process failed to exit after emitting files. Clean install, TypeScript check and build then passed.
+- [ ] Full Decky developer dependency audit FAIL with seven moderate entries through glob and minimatch. npm reported no automatic fix. Revisit the Decky build preset when a compatible upgrade is available.
+
 ## Desktop game library views — 2026-12-13
 
 - [x] Compact the default Grid and add a 2:3 Covers view to the home library. Share filtering, ordering, selection and navigation. Persist only the layout on this device. Use custom art, cached Steam artwork or a title placeholder. Show details on hover and keyboard focus.

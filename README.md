@@ -10,6 +10,8 @@
 
 > **Windows 正式版**可从本仓库的 [GitHub Releases](https://github.com/lyx5710317/gamesave-go/releases/latest) 下载。
 
+查看[桌面版更新记录](cmd/opensave-app/CHANGELOG.zh-CN.md)。从 1.3.1 起，保存新的 WebDAV 或 Webhook 地址时会清除旧地址的自定义请求头。若新地址需要请求头，请重新填写。
+
 GameSave Go 基于开源项目 OpenSave 开发。它不要求注册 GameSave Go 账户；游戏存档保存在本机、你选择的云存储，或与你配对的设备上。使用坚果云、Google Drive 等服务时，仍需拥有相应服务的账户。
 
 ## 目前可以做什么
