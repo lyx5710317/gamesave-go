@@ -153,7 +153,11 @@ Synchronization must be resumable, observable, and conservative. A newly joined 
 
 SQLite remains the backend store, with versioned migrations required for every schema change. The initial language preference is deliberately stored under `opensave.locale` in frontend `localStorage`: it is UI-only, device-local, available before the daemon API finishes booting, and does not justify a database migration. English is the fallback; Simplified Chinese is selected from compatible system locales when no preference exists.
 
-The desktop title bar and Settings → General → Appearance share a device-local theme preference (`opensave.theme`). Dark is the default. Apply light or dark immediately, independently of unsaved settings, and restore it before mounting the UI. When storage is unavailable, keep the selection for this session.
+The desktop title bar and Settings → Appearance share a device-local theme preference (`opensave.theme`). Dark is the default. Apply light or dark immediately, independently of unsaved settings, and restore it before mounting the UI. When storage is unavailable, keep the selection for this session.
+
+Keep My games, Cloud Backup, Activity and Settings as the primary destinations. Search and ordering apply to the sidebar and home library together. Game-specific drafts and asynchronous results belong to their originating game. Show local backups, cloud uploads and paired-device sync outcomes separately. A queued device request remains pending. A failed cloud read must offer a retry without claiming the destination is empty.
+
+Dangerous confirmations start on the safe action and Enter activates only the focused button. Stop after failed untracking. On desktop, preview retention cleanup against saved limits, count inactive conflict branches, and recheck the preview before applying it. Replacing per-game limits requires an explicit opt-in. Cleanup never submits a settings draft. The CLI retains its existing immediate prune command.
 
 The desktop UI should present its settings, game-management, cloud-backup, device, and conflict-decision text in the selected language. GameSave Go is the user-facing product name; technical paths, protocol names, legacy command names, and required upstream copyright attribution remain unchanged. The separate inherited `docs/*.html` marketing site is not a localized GameSave Go release site until its content and links receive a dedicated review.
 

@@ -1,5 +1,13 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop workflows — 2026-12-13
+
+- [x] Isolate game detail state, keep failed saves editable, guard unsaved settings, use native keyboard confirmation and stop on failed untracking. Preview cleanup with saved per-game budgets, explicit override, conflict branch counts and a changed-plan check.
+- [x] Share game search and ordering. Add file and folder selection, local snapshot dates, grouped history, explicit sync outcomes and device retry. Keep four primary destinations and add return links.
+- [x] Separate backup overview, cloud library and setup. Use a read-only inventory check, visible failure states, bilingual settings and five activity filters. Current-session transfers and retained snapshots have distinct scopes.
+- [x] PASS `go test ./...` (Go 1.27.3, 20-minute package timeout, E2E 591.859s), `npm test` (155), `npm run build`, `wails build` and `wails build -nsis` (Go 1.26.11, Node 24). Extracted installer payload matched the portable executable.
+- [x] PASS isolated browser checks at 960×600 for both themes and languages, safe cancellation, stale replies, failure and retry, cleanup scope, first use, filtering and settings navigation. SKIPPED real cloud writes, physical device pairing and native installation. The installed 1.2.0 executable, uninstaller and two shortcuts retained their hashes.
+
 ## Desktop themes — 2026-12-13
 
 - [x] Replace purple with lake blue in light mode and pale blue in dark mode. Share palette variables across the desktop UI, dialogs and theme previews. Keep dark as the default and persist changes locally from either the title bar or Settings without submitting the settings draft.
