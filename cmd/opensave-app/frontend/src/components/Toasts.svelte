@@ -2,7 +2,7 @@
   import { toasts } from '../lib/stores.js';
 </script>
 
-<div class="toasts">
+<div class="toasts" role="status" aria-live="polite">
   {#each $toasts as t (t.id)}
     <div class="toast {t.kind}">{t.message}</div>
   {/each}
@@ -12,6 +12,7 @@
   .toasts {
     position: fixed;
     bottom: 40px;
+    pointer-events: none;
     right: 20px;
     display: flex;
     flex-direction: column;

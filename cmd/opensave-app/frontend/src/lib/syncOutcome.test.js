@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { peerRequiringSavePath } from './syncOutcome.js';
+import { get } from 'svelte/store';
+import { applyMessage, deviceHistory, recordSync, toasts } from './stores.js';
+import { syncResult, syncGames, peerRequiringSavePath } from './syncOutcome.js';
 
 describe('peerRequiringSavePath', () => {
   it('identifies the device that needs its save folder set', () => {
@@ -21,4 +23,31 @@ describe('peerRequiringSavePath', () => {
     } })).toBe('');
     expect(peerRequiringSavePath(null)).toBe('');
   });
+});
+
+it('counts queued requests, errors and mixed peer results independently', async () => {
+  const rows = {};
+  const ids = ['updated', 'error', 'queued', 'conflict', 'triggered_peer_pull', 'throw'];
+  const totals = await syncGames(ids, async status => {
+    if (status === 'throw') throw new Error('offline');
+    if (status === 'queued') return { queued: true };
+    return { results: { first: { status }, second: { status:'in_sync' } } };
+  }, (id,row) => rows[id] = row.status);
+  expect(totals).toEqual({ done:1, pending:2, failed:3 });
+  expect(rows.conflict).toBe('conflict');
+  expect(syncResult({ results:{} }).status).toBe('offline');
+  expect(syncResult({ results:{ p:{ status:'path_mapping_required' } } })).toEqual({status:'mapping', peer:'p'});
+  expect(syncResult({ results:{ p:{ status:'unknown' } } }).status).toBe('failed');
+});
+
+it('keeps bounded device history and omits raw transport errors', () => {
+  deviceHistory.set([]);
+  for (let i = 0; i < 110; i++) recordSync('g' + i, { status:'done' });
+  applyMessage({ type:'sync-start', data:{ gameId:'demo', data:{} } });
+  applyMessage({ type:'sync-error', data:{ gameId:'demo', data:{ error:'synthetic-private-path' } } });
+  expect(get(deviceHistory)).toHaveLength(100);
+  expect(get(deviceHistory)[0]).toMatchObject({ gameId:'demo', status:'failed' });
+  expect(JSON.stringify([get(deviceHistory), get(toasts)])).not.toContain('synthetic-private-path');
+  applyMessage({ type:'sync-complete', data:{ gameId:'demo', data:{} } });
+  expect(get(deviceHistory)[0].status).toBe('done');
 });

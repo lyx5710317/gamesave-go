@@ -93,6 +93,8 @@
     setInterval(check, 6 * 3600 * 1000);
   });
 
+  let content;
+  $: if (content && $view) content.scrollTop = 0;
   const views = {
     home: Home,
     game: GameDetail,
@@ -178,7 +180,7 @@
       </div>
     {:else if ready}
       <Sidebar />
-      <main>
+      <main bind:this={content}>
         {#key $view.name === 'game' ? $view.params.gameId : $view.name}
           <svelte:component this={views[$view.name] ?? Home} params={$view.params} />
         {/key}

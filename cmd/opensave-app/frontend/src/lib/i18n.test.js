@@ -29,8 +29,8 @@ function currentValue(store) {
 
 describe('translations', () => {
   it('provides English and Simplified Chinese strings', () => {
-    expect(translate('en', 'nav.games')).toBe('Games');
-    expect(translate('zh-CN', 'nav.games')).toBe('游戏');
+    expect(translate('en', 'nav.games')).toBe('My games');
+    expect(translate('zh-CN', 'nav.games')).toBe('我的游戏');
     expect(translate('en', 'cloud.title')).toBe('Cloud Backup');
     expect(translate('zh-CN', 'cloud.title')).toBe('云备份');
     expect(translate('en', 'cloud.activity.conflict')).toContain('existing backup preserved');
