@@ -1,5 +1,10 @@
 # GameSave Cloud MVP V2.1 Tasks
 
+## Desktop README screenshots — 2026-12-14
+
+- [x] Document the 1.3.1 Windows library, snapshots, cloud settings and activity filters. Capture the production frontend at 1920 px wide with cached covers and example data for devices, paths and history. Keep account identifiers and personal data out of the screenshots.
+- [x] PASS GitHub Markdown preview (5 screenshots, 17 local targets), both Windows download links, desktop README regression test, frontend tests (169) and production build. First Go run timed out in five packages. PASS `go test ./...` with an isolated GOTMPDIR (E2E 606.139s). Wails failed to load Go 1.27.3 package types, then PASS `wails build` with Go 1.26.12. No application behavior or release assets changed.
+
 ## Desktop v1.3.1 audit and release — 2026-12-13
 
 - [x] Supersede the first unpublished Windows candidate. A subsequent govulncheck scan using Go 1.26.11 reported three reachable standard library advisories. Require Go 1.26.12 for CI and releases. Repeat Windows and Linux scans PASS with zero reachable findings. Windows Go tests (E2E 627.172s), vet, desktop builds and both CI runs passed on this toolchain.
